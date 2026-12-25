@@ -100,7 +100,7 @@ struct SettingsView: View {
                             }
                         }
                         .onChange(of: model.settings.aiProviderID) { _ in
-                            aiKeyInput = ""
+                            apiKeyInput = ""
                             aiTestResult = ""
                             model.ai.refreshKeyState()
                             refreshAIKeyStatus()
@@ -119,7 +119,7 @@ struct SettingsView: View {
                                             let isCur = model.settings.aiProviderID == p.id
                                             Button {
                                                 model.settings.aiProviderID = p.id
-                                                aiKeyInput = ""
+                                                apiKeyInput = ""
                                                 aiTestResult = ""
                                                 model.ai.refreshKeyState()
                                             } label: {
@@ -147,15 +147,15 @@ struct SettingsView: View {
                             Text("Anthropic Claude").tag("anthropic")
                         }
                         .pickerStyle(.segmented)
-                        SecureField(model.settings.aiPreset.keyPlaceholder, text: $aiKeyInput)
+                        SecureField(model.settings.aiPreset.keyPlaceholder, text: $apiKeyInput)
                             .autocapitalization(.none).disableAutocorrection(true)
                         HStack(spacing: 10) {
                             Button("保存 Key") {
-                                if aiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                if apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                     model.showToast("请先输入要保存的 API Key")
                                 } else {
-                                    model.ai.saveAPIKey(aiKeyInput)
-                                    aiKeyInput = ""
+                                    model.ai.saveAPIKey(apiKeyInput)
+                                    apiKeyInput = ""
                                     refreshAIKeyStatus()
                                     model.showToast("\(model.settings.aiProviderShortTitle) API Key 已保存到钥匙串")
                                 }
@@ -205,9 +205,9 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 12) {
                             Button(testingAI ? "测试中…" : "测试连接") {
-                                if !aiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    model.ai.saveAPIKey(aiKeyInput)
-                                    aiKeyInput = ""
+                                if !apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    model.ai.saveAPIKey(apiKeyInput)
+                                    apiKeyInput = ""
                                     refreshAIKeyStatus()
                                 }
                                 testingAI = true
@@ -301,7 +301,7 @@ struct SettingsView: View {
                 mcpEnabled = UserDefaults.standard.bool(forKey: "mcpEnabled")
                 scaleBridgeOn = (machine.integrationFlags & 0x04) != 0
                 grinderBridgeOn = (machine.integrationFlags & 0x03) != 0
-                ai.app = model
+                model.ai.app = model
                 model.ai.refreshKeyState()
                 refreshAIKeyStatus()
             }
