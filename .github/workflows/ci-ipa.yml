@@ -1,14 +1,79 @@
-name: Repro Curve UI (debug branch only)
+name: Public CI IPA and UI Test
 on:
   push:
-    branches: ['debug/curve-bench']
+    branches: ['main']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  ipa:
+    name: Build Release IPA
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode and install xcodegen
+        run: |
+          if [ -d /Applications/Xcode_26.1.1.app ]; then
+            TARGET=/Applications/Xcode_26.1.1.app
+          else
+            TARGET=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v beta | sort -V | tail -1)
+            if [ -z "$TARGET" ]; then TARGET=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
+          fi
+          echo "Using $TARGET"
+          sudo xcode-select -s "$TARGET/Contents/Developer"
+          xcodebuild -version
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project and run Core unit tests
+        run: |
+          xcodegen generate
+          mkdir -p build
+          swift test > build/core_tests.log 2>&1 || (cat build/core_tests.log; exit 1)
+          tail -n 25 build/core_tests.log
+
+      - name: Build unsigned Release app
+        run: |
+          mkdir -p build
+          xcodebuild build \
+            -project OpenDATA.xcodeproj \
+            -scheme OpenDATA \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/DerivedData \
+            > build/release_build.log 2>&1 || (grep -E "error:" build/release_build.log | head -n 80; tail -n 60 build/release_build.log; exit 1)
+          tail -n 15 build/release_build.log
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          APP_DIR=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App bundle: $APP_DIR"
+          cp -R "$APP_DIR" build/Payload/
+          (cd build && zip -qr OpenDATA-unsigned.ipa Payload)
+          ls -la build/OpenDATA-unsigned.ipa
+          shasum -a 256 build/OpenDATA-unsigned.ipa > build/SHA256.txt
+          cat build/SHA256.txt
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenDATA-v0.4.0-unsigned-ipa
+          path: |
+            build/OpenDATA-unsigned.ipa
+            build/SHA256.txt
+          retention-days: 7
+
   uitest:
+    name: Simulator Curve UI Test
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -26,16 +91,7 @@ jobs:
           echo "Using $TARGET"
           sudo xcode-select -s "$TARGET/Contents/Developer"
           xcodebuild -version
-          swift --version
           command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
-
-      - name: Run Core SwiftPM unit tests
-        run: |
-          mkdir -p build
-          set +e
-          swift test > build/core_tests.log 2>&1
-          echo "SWIFT_TEST_EXIT=$?" >> build/core_tests.log
-          tail -n 40 build/core_tests.log
 
       - name: Generate Xcode project
         run: |
@@ -85,10 +141,10 @@ jobs:
             -only-testing:OpenDATAUITests \
             > build/uitest.log 2>&1
           echo "xcodebuild test exit code: $?"
-          grep -E "error:|warning: .*never used|Test Case|failed|passed" build/uitest.log | head -n 120 || true
+          grep -E "error:" build/uitest.log | head -n 80 || true
           tail -n 40 build/uitest.log
 
-      - name: Extract screenshots from NSLog chunks
+      - name: Extract screenshots
         run: |
           mkdir -p build/screenshots
           python3 - << 'PY'
@@ -109,7 +165,6 @@ jobs:
                   print("Saved", p, len(data), "bytes")
               except Exception as e:
                   print("Error assembling", name, e)
-          # Extract compiler errors explicitly into a standalone file
           errs = [l for l in log.splitlines() if "error:" in l]
           pathlib.Path("build/screenshots/compile_errors.txt").write_text("\n".join(errs[:200]))
           interesting = [l for l in log.splitlines() if any(k in l for k in ("TAP_", "SHOT_SAVED", "LAUNCHED", "TEST01 DONE", "TEST02 DONE", "DETAIL ", "NAV curves"))]
@@ -117,14 +172,13 @@ jobs:
           PY
           ls -la build/screenshots || true
 
-      - name: Upload repro screenshots and logs
+      - name: Upload UI test artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: curve-repro-results
+          name: curve-ui-test-results
           path: |
             build/screenshots/*
             build/uitest.log
-            build/core_tests.log
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 5
