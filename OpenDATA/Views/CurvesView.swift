@@ -1,31 +1,127 @@
-// Curve library layout & native-editor confirmation rules adapted from OpenHOYI
-// CurveLibraryFragment.kt, curve-library-v2.png, curve-editor-v2.png (GPL-2.0).
+// Studio (xBloom-style) Curve Library & Detail ported from OpenHOYI CurveFragment.kt
+// and CurveRecipePlanView.kt (STUDIO branch, GPL-2.0-only), adapted to DATA-S BrewProfile.
+// Native editor & proposal inbox retained from previous version (only user manual save writes library).
 import SwiftUI
+import UniformTypeIdentifiers
 import OpenDATACore
+
+private enum StudioCurveFilter: String, CaseIterable {
+    case all = "全部"
+    case dark = "深烘"
+    case medium = "中烘"
+    case light = "浅烘"
+    case superBrew = "超萃"
+
+    func matches(_ p: BrewProfile) -> Bool {
+        let tag = p.roastTag
+        switch self {
+        case .all: return true
+        case .dark: return tag.contains("深") && !tag.contains("中深")
+        case .medium: return tag.contains("中")
+        case .light: return tag.contains("浅")
+        case .superBrew: return tag.contains("超")
+        }
+    }
+}
+
+private enum StudioCurveSort: String, CaseIterable {
+    case recent = "最近使用"
+    case name = "名称排序"
+    case usage = "使用次数"
+}
+
+private func curveCoverStyle(_ p: BrewProfile, model: AppModel) -> (Color, String) {
+    let hasFlow = p.stages.contains(where: { $0.priority == .flow })
+    if hasFlow { return (Theme.morandiSageGreen, "FLOW") }
+    let isCustom = model.userProfiles.contains(where: { $0.id == p.id }) && !BrewProfile.presets.contains(where: { $0.id == p.id })
+    if isCustom { return (Theme.morandiWarmOat, "CUSTOM") }
+    if p.roastTag.contains("浅") { return (Theme.morandiSoftBlush, "PRESS") }
+    if p.roastTag.contains("深") && !p.roastTag.contains("中深") { return (Theme.morandiWarmOat, "PRESS") }
+    if p.roastTag.contains("中") { return (Theme.morandiDustyBlue, "PRESS") }
+    if p.roastTag.contains("超") { return (Theme.morandiMistLavender, "PRESS") }
+    // forSeed equivalent deterministic hash
+    let hash = abs(p.id.uuidString.hashValue)
+    let palette = Theme.morandiPalette
+    return (palette[hash % palette.count], "PRESS")
+}
+
+private func curveCategoryLabel(_ p: BrewProfile) -> String {
+    if p.roastTag.contains("浅") { return "浅烘" }
+    if p.roastTag.contains("超") { return "超萃" }
+    if p.roastTag.contains("深") && !p.roastTag.contains("中深") { return "深烘" }
+    if p.roastTag.contains("中") { return "中烘" }
+    return p.roastTag.isEmpty ? "其它" : p.roastTag
+}
+
+private func estimatedStageWaters(_ p: BrewProfile) -> [Double] {
+    let durations = p.stages.map { max(0.1, $0.duration) }
+    let sumD = durations.reduce(0, +)
+    // For weight-ending profiles estimate target beverage mass ~= brew water passing through puck (~0.9 coefficient not assumed; use nominal target volume).
+    let totalMl = p.finishKind == .volume ? p.finishValue : max(30, p.finishValue * 1.15)
+    return durations.map { ($0 / sumD) * totalMl }
+}
+
+private func formatAmountMl(_ v: Double) -> String {
+    let r = (v * 10).rounded() / 10
+    if abs(r - r.rounded()) < 0.05 { return "\(Int(r.rounded())) mL" }
+    return String(format: "%.1f mL", r)
+}
+
+private func curveRowSubtitle(_ p: BrewProfile) -> String {
+    if p.stages.isEmpty { return p.roastTag.isEmpty ? "暂无阶段" : p.roastTag }
+    var parts: [String] = []
+    // Group consecutive stages by priority into "9.0→8.5 bar" chains
+    var i = 0
+    while i < p.stages.count {
+        let pri = p.stages[i].priority
+        var vals: [String] = []
+        while i < p.stages.count, p.stages[i].priority == pri {
+            let v = pri == .pressure ? p.stages[i].pressure : p.stages[i].flow
+            vals.append(String(format: "%.1f", v))
+            i += 1
+        }
+        parts.append(vals.joined(separator: "→") + (pri == .pressure ? " bar" : " mL/s"))
+    }
+    let targetStr = p.finishKind == .weight
+        ? "\(String(format: "%.1f", p.finishValue).replacingOccurrences(of: ".0", with: ""))g"
+        : "\(Int(p.finishValue))mL"
+    parts.append(targetStr)
+    return parts.joined(separator: " · ")
+}
 
 struct CurvesView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var scheme
 
     @State private var searchText = ""
-    @State private var filter = 0 // 0 all, 1 presets, 2 mine, 3 favorites
-    @State private var sortMostUsed = true
-
-    private var accent: OHThemeKey { OHThemeKey.fromStored(model.settings.accentName) }
+    @State private var filter: StudioCurveFilter = .all
+    @State private var sortMode: StudioCurveSort = .recent
+    @State private var customOnly = false
+    @State private var showManageDialog = false
+    @State private var showSortDialog = false
+    @State private var showImportPicker = false
 
     private var filteredProfiles: [BrewProfile] {
-        var list = model.allProfiles
-        switch filter {
-        case 1: list = list.filter { p in BrewProfile.presets.contains(where: { $0.id == p.id }) }
-        case 2: list = model.userProfiles
-        case 3: list = list.filter { model.isFavorite($0.id) }
-        default: break
+        var list = model.allProfiles.filter { filter.matches($0) }
+        if customOnly {
+            let userIDs = Set(model.userProfiles.map { $0.id })
+            list = list.filter { userIDs.contains($0.id) }
         }
         if !searchText.trimmingCharacters(in: .whitespaces).isEmpty {
             let q = searchText.lowercased()
             list = list.filter { $0.name.lowercased().contains(q) || $0.roastTag.lowercased().contains(q) || $0.notes.lowercased().contains(q) }
         }
-        if sortMostUsed {
+        switch sortMode {
+        case .recent:
+            let order = model.settings.recentProfileIDs
+            list.sort { a, b in
+                let ia = order.firstIndex(of: a.id.uuidString) ?? 999
+                let ib = order.firstIndex(of: b.id.uuidString) ?? 999
+                return ia == ib ? a.updatedAt > b.updatedAt : ia < ib
+            }
+        case .name:
+            list.sort { $0.name.localizedCompare($1.name) == .orderedAscending }
+        case .usage:
             list.sort { model.profileUsageCount($0.id) > model.profileUsageCount($1.id) }
         }
         return list
@@ -34,329 +130,426 @@ struct CurvesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VStack(spacing: 10) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("萃取曲线").font(.title.bold()).foregroundStyle(Theme.textInk(for: scheme))
-                            Text("共 \(model.allProfiles.count) 条 · 我的 \(model.userProfiles.count) 条").font(.caption).foregroundStyle(Theme.mutedInk(for: scheme))
-                        }
-                        Spacer()
-                        Button { model.presentAIChat(prompt: OHAIPolicy.templates[4].prompt) } label: {
-                            Label("AI 定制", systemImage: "sparkles").font(.subheadline.bold())
-                                .padding(.horizontal, 12).padding(.vertical, 8).background(accent.selectedBg).foregroundStyle(accent.accent).clipShape(Capsule())
-                        }.buttonStyle(.plain)
-                        Button { openNewEditor() } label: {
-                            Image(systemName: "plus").font(.headline).foregroundStyle(.white)
-                                .frame(width: 38, height: 38).background(accent.accent).clipShape(Circle())
-                        }.buttonStyle(.plain)
-                    }
-
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                        TextField("搜索曲线名称、烘焙度、风味…", text: $searchText).font(.subheadline)
-                        if !searchText.isEmpty {
-                            Button(action: { searchText = "" }, label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
-                            }).buttonStyle(.plain)
-                        }
-                    }
-                    .padding(10).background(Theme.surface(for: scheme)).clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.borderColor(for: scheme), lineWidth: 1))
-
-                    HStack {
-                        Menu {
-                            Button("最常使用") { sortMostUsed = true }
-                            Button("默认顺序") { sortMostUsed = false }
-                        } label: {
-                            HStack(spacing: 4) { Text(sortMostUsed ? "最常使用" : "默认顺序").font(.caption.bold()); Image(systemName: "chevron.down").font(.caption2) }
-                                .foregroundStyle(Theme.textInk(for: scheme))
-                        }
-                        Text(" | ").foregroundStyle(Theme.border)
-                        Menu {
-                            Button("全部") { filter = 0 }
-                            Button("官方/内置预置") { filter = 1 }
-                            Button("我的曲线") { filter = 2 }
-                            Button("已收藏") { filter = 3 }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text(["筛选", "预置", "我的", "收藏"][filter]).font(.caption.bold())
-                                Image(systemName: "slider.horizontal.3").font(.caption2)
-                            }.foregroundStyle(Theme.textInk(for: scheme))
-                        }
-                        Spacer()
-                        Button { model.inboxSheetPresented = true } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "tray.full").font(.caption)
-                                Text("待确认 \(model.inboxProposals.count)").font(.caption.bold())
-                            }
-                            .foregroundStyle(model.inboxProposals.isEmpty ? Theme.muted : accent.accent)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(model.inboxProposals.isEmpty ? Theme.surface(for: scheme) : accent.selectedBg).clipShape(Capsule())
-                        }.buttonStyle(.plain)
-                    }
-
-                    Text("全部  共 \(filteredProfiles.count) 条").font(.caption).foregroundStyle(Theme.mutedInk(for: scheme)).frame(maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 0) {
+                    searchToolsRow
+                    filterBar.padding(.top, 8)
                 }
-                .padding(14)
-                .background(Theme.pageBg(for: scheme))
+                .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 
-                if filteredProfiles.isEmpty {
-                    VStack(spacing: 10) {
-                        Spacer()
-                        Image(systemName: "waveform.path").font(.largeTitle).foregroundStyle(Theme.muted)
-                        Text(searchText.isEmpty ? "此分类暂无曲线" : "未找到匹配的曲线").font(.subheadline).foregroundStyle(Theme.muted)
-                        Button("让 AI 定制一条") { model.presentAIChat(prompt: OHAIPolicy.templates[4].prompt) }.font(.subheadline.bold())
-                        Spacer()
-                    }.frame(maxWidth: .infinity).background(Theme.pageBg(for: scheme))
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        if filteredProfiles.isEmpty {
+                            Text("没有符合条件的曲线")
+                                .font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
+                                .padding(.vertical, 40).frame(maxWidth: .infinity)
+                        } else {
                             ForEach(filteredProfiles) { p in
                                 NavigationLink(value: p.id) {
-                                    CurveListRow(profile: p, slotText: slotBadgeText(p), usage: model.profileUsageCount(p.id), accent: accent, isUser: model.userProfiles.contains(where: { $0.id == p.id }))
+                                    curveRow(p)
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 14).padding(.bottom, 24)
                     }
-                    .background(Theme.pageBg(for: scheme))
+                    .padding(EdgeInsets(top: 4, leading: 16, bottom: 24, trailing: 16))
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .background(Theme.studioPage(scheme))
             .navigationBarHidden(true)
-            .navigationDestination(for: UUID.self) { id in CurveDetailView(profileID: id) }
-        }
-    }
-
-    private func slotBadgeText(_ p: BrewProfile) -> String? {
-        for slot in 1...4 {
-            if model.profileForSlot(slot)?.id == p.id { return model.slotLabel(slot) }
-        }
-        return nil
-    }
-
-    private func openNewEditor() {
-        var draft = model.selectedProfile
-        draft.id = UUID()
-        draft.name = "\(draft.name) 副本"
-        draft.isAI = false
-        model.editorLaunch = EditorLaunch(profile: draft, sourceProposalID: nil)
-    }
-}
-
-private struct CurveListRow: View {
-    var profile: BrewProfile
-    var slotText: String?
-    var usage: Int
-    var accent: OHThemeKey
-    var isUser: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            VStack {
-                StageSparkline(profile: profile, color: accent.accent, height: 44)
+            .navigationDestination(for: UUID.self) { id in
+                if let p = model.allProfiles.first(where: { $0.id == id }) {
+                    CurveDetailView(profile: p)
+                }
             }
-            .frame(width: 68, height: 62)
-            .background(accent.selectedBg.opacity(0.7)).clipShape(RoundedRectangle(cornerRadius: 12))
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Text(profile.name).font(.subheadline.bold()).foregroundStyle(Theme.ink).lineLimit(1)
-                    if let s = slotText {
-                        Text("槽 \(s)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 5).padding(.vertical, 2).background(accent.accent).clipShape(Capsule())
+            .confirmationDialog("曲线库管理", isPresented: $showManageDialog, titleVisibility: .visible) {
+                Button("新建本地曲线") { openNewProfile() }
+                Button("导入曲线 JSON") { showImportPicker = true }
+                Button("待确认提案收件箱") { model.inboxSheetPresented = true }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("排序与筛选", isPresented: $showSortDialog, titleVisibility: .visible) {
+                ForEach(StudioCurveSort.allCases, id: \.self) { s in
+                    Button(sortMode == s ? "✓ \(s.rawValue)" : s.rawValue) { sortMode = s }
+                }
+                Button(customOnly ? "✓ 仅看我的曲线（点按取消）" : "仅看我的曲线") { customOnly.toggle() }
+                Button("取消", role: .cancel) {}
+            }
+            .fileImporter(isPresented: $showImportPicker, allowedContentTypes: [.json]) { result in
+                if case .success(let url) = result {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    if let data = try? Data(contentsOf: url) {
+                        model.importProfileData(data)
+                        model.showToast("已处理曲线导入文件")
                     }
                 }
-                Text("\(profile.roastTag.isEmpty ? "意式通用" : profile.roastTag) · \(profile.stages.count) 阶段 · 使用 \(usage) 次")
-                    .font(.caption).foregroundStyle(Theme.muted).lineLimit(1)
-                HStack(spacing: 8) {
-                    Text("\(profile.brewTempC)°C").font(.caption2.bold()).foregroundStyle(accent.accent)
-                    Text(profile.finishKind == .weight ? "液重 \(Int(profile.finishValue))g" : "水量 \(Int(profile.finishValue))mL")
-                        .font(.caption2).foregroundStyle(Theme.muted)
-                    if profile.isAI { Text("AI").font(.system(size: 9, weight: .bold)).foregroundStyle(accent.accent).padding(.horizontal, 4).background(accent.selectedBg).clipShape(Capsule()) }
+            }
+        }
+    }
+
+    // MARK: searchTools + iconOnly actions
+    private var searchToolsRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(Theme.studioMuted(scheme))
+                    .frame(width: 24, height: 24)
+                TextField("搜索曲线", text: $searchText)
+                    .font(.system(size: 16))
+                    .foregroundColor(Theme.studioInk(scheme))
+                    .autocorrectionDisabled()
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 48)
+            .background(Theme.studioCard(scheme))
+            .clipShape(Capsule())
+            .frame(maxWidth: .infinity)
+
+            // iconOnly new (plus)
+            Button { openNewProfile() } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundColor(Theme.studioInk(scheme))
+                    .frame(width: 48, height: 48)
+                    .background(Theme.studioCard(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            // iconOnly AI spark
+            Button { model.presentAIChat() } label: {
+                StudioGlyph(kind: "spark", color: Theme.studioInk(scheme)).frame(width: 24, height: 24)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.studioCard(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            // iconOnly manage (sliders)
+            Button { showManageDialog = true } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundColor(Theme.studioInk(scheme))
+                    .frame(width: 48, height: 48)
+                    .background(Theme.studioCard(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(StudioCurveFilter.allCases, id: \.self) { f in
+                        let chosen = filter == f
+                        Button {
+                            withAnimation(.easeOut(duration: 0.15)) { filter = f }
+                        } label: {
+                            Text(f.rawValue)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundColor(chosen ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme))
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 38)
+                                .background(chosen ? Theme.studioPrimary(scheme) : Theme.studioCard(scheme))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.muted)
+            Button { showSortDialog = true } label: {
+                Text("\(customOnly ? "我的 · " : "")\(sortMode.rawValue) ▾")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(Theme.studioInk(scheme))
+                    .lineLimit(1)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
+                    .background(Theme.studioCard(scheme))
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.studioBorder(scheme), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
         }
-        .padding(12).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
+    }
+
+    // MARK: Studio list row (cover 50x50 left + marginEnd 12, words weight 1, chevron 16 right)
+    private func curveRow(_ p: BrewProfile) -> some View {
+        let usage = model.profileUsageCount(p.id)
+        let cs = curveCoverStyle(p, model: model)
+        return HStack(alignment: .center, spacing: 0) {
+            MorandiCoverBadgeView(color: cs.0, tag: cs.1, count: "\(max(p.stages.count, 1))", cornerRadius: 12, size: 50)
+                .padding(.trailing, 12)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(p.name)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(Theme.studioInk(scheme))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if usage > 0 {
+                        Text("使用 \(usage) 次")
+                            .font(.system(size: 12))
+                            .foregroundColor(Theme.studioMuted(scheme))
+                            .lineLimit(1)
+                    }
+                }
+                Text(curveRowSubtitle(p))
+                    .font(.system(size: 14))
+                    .foregroundColor(Theme.studioMuted(scheme))
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Theme.studioMuted(scheme))
+                .frame(width: 16, height: 16)
+                .padding(.leading, 8)
+        }
+        .padding(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+        .frame(minHeight: 68)
+        .contentShape(Rectangle())
+    }
+
+    private func openNewProfile() {
+        let blank = BrewProfile(
+            id: UUID(), name: "新建曲线", notes: "", roastTag: "自定义", brewTempC: 92,
+            finishKind: .weight, finishValue: 36,
+            stages: [
+                BrewStage(label: "预浸", duration: 8, priority: .flow, pressure: 0, flow: 3.0, waitAfter: 0),
+                BrewStage(label: "萃取", duration: 22, priority: .pressure, pressure: 8.0, flow: 0, waitAfter: 0),
+            ],
+            isAI: false
+        )
+        model.editorLaunch = EditorLaunch(profile: blank)
     }
 }
 
+// MARK: - Studio Curve Detail (CurveRecipePlanView STUDIO branch)
 struct CurveDetailView: View {
-    var profileID: UUID
+    let profile: BrewProfile
 
     @EnvironmentObject private var model: AppModel
-    @EnvironmentObject private var machine: MachineManager
-    @State private var showFullParams = false
-    @State private var showDeleteConfirm = false
-    @State private var showBindConfirm = false
+    @Environment(\.colorScheme) private var scheme
+    @State private var planExpanded = false
 
-    private var profile: BrewProfile? { model.allProfiles.first(where: { $0.id == profileID }) }
-    private var accent: OHThemeKey { OHThemeKey.fromStored(model.settings.accentName) }
+    private var liveProfile: BrewProfile {
+        model.allProfiles.first(where: { $0.id == profile.id }) ?? profile
+    }
 
     var body: some View {
-        Group {
-            if let p = profile { content(p) }
-            else { Text("该曲线已被删除").foregroundStyle(Theme.muted) }
-        }
-        .background(Theme.pageBg(for: .light))
-        .navigationBarTitleDisplayMode(.inline)
-        .alert("删除这条曲线？", isPresented: $showDeleteConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("删除", role: .destructive) { model.deleteUserProfile(id: profileID) }
-        }
-        .alert("绑定到机身一键实体槽位？", isPresented: $showBindConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("确认写入机器") {
-                let cur = profile ?? model.selectedProfile
-                model.runAsyncAction("绑定机身一键槽位") { _ = try await machine.bindProfileToShortcut(cur); return () }
-            }
-        } message: { Text("将向 DATA-S 写入曲线参数并占用机身物理一键槽位（与 App 内 A–D 槽位不同）。") }
-    }
-
-    private func content(_ p: BrewProfile) -> some View {
+        let p = liveProfile
+        let waters = estimatedStageWaters(p)
+        let cs = curveCoverStyle(p, model: model)
         let isPreset = BrewProfile.presets.contains(where: { $0.id == p.id })
-        let isUserSaved = model.userProfiles.contains(where: { $0.id == p.id })
-        return ScrollView {
-            VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(p.name).font(.title2.bold()).foregroundStyle(Theme.ink)
-                            Text(p.roastTag + (isPreset ? " · 内置预置" : (p.isAI ? " · AI 生成" : " · 自定义"))).font(.caption).foregroundStyle(Theme.muted)
+
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Hero (bottomMargin 12)
+                    MorandiRecipeHeroView(
+                        color: cs.0,
+                        eyebrow: cs.1,
+                        title: p.name,
+                        summary: heroSummary(p, waters: waters),
+                        stageCount: max(p.stages.count, 1)
+                    )
+                    .padding(.bottom, 12)
+
+                    // SpecStrip order: 设定温度 / 总水量上限 / 阶段数 / 目标杯重 (bottomMargin 14)
+                    StudioSpecStripView(items: [
+                        ("设定温度", "\(p.brewTempC) °C"),
+                        ("总水量上限", formatAmountMl(totalWaterMl(p, waters: waters))),
+                        ("阶段数", "\(p.stages.count)"),
+                        ("目标杯重", p.finishKind == .weight ? String(format: "%.1f g", p.finishValue) : "不使用"),
+                    ])
+                    .padding(.bottom, 14)
+
+                    // Bar graph (bottomMargin 16)
+                    if !p.stages.isEmpty {
+                        let maxTarget = p.stages.map { $0.priority == .pressure ? $0.pressure : $0.flow }.max() ?? 1.0
+                        let denom = max(maxTarget, 0.1)
+                        StudioStageBarGraphView(stages: p.stages.enumerated().map { idx, st in
+                            let val = st.priority == .pressure ? st.pressure : st.flow
+                            let unit = st.priority == .pressure ? "bar" : "mL/s"
+                            return StudioStageBarItem(
+                                id: idx,
+                                topLabel: String(format: "%.1f %@", val, unit),
+                                fraction: val / denom,
+                                waterLabel: formatAmountMl(waters.indices.contains(idx) ? waters[idx] : 0),
+                                footLabel: String(format: "#%02d", idx + 1)
+                            )
+                        })
+                        .padding(.bottom, 16)
+                    }
+
+                    // Collapsible 萃取方案 (collapsed by default)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { planExpanded.toggle() }
+                    } label: {
+                        HStack {
+                            Text("萃取方案")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(Theme.studioInk(scheme))
+                            Spacer()
+                            Text(planExpanded ? "收起详情  ▴" : "展开详情  ▾")
+                                .font(.system(size: 14))
+                                .foregroundColor(Theme.studioMuted(scheme))
                         }
-                        Spacer()
-                        Button { model.toggleFavorite(p.id) } label: {
-                            Image(systemName: model.isFavorite(p.id) ? "star.fill" : "star").foregroundStyle(accent.accent)
-                        }.buttonStyle(.plain)
+                        .padding(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
                     }
-                    HStack(spacing: 10) {
-                        Button { model.editorLaunch = EditorLaunch(profile: p, sourceProposalID: nil) } label: {
-                            Text("编辑").font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 8).background(Theme.softCard).clipShape(Capsule())
-                        }.buttonStyle(.plain)
-                        ShareLink(item: shareText(p)) {
-                            Text("分享").font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 8).background(Theme.softCard).clipShape(Capsule())
-                        }.buttonStyle(.plain)
-                        Menu {
-                            Button("复制为新曲线") {
-                                var c = p; c.id = UUID(); c.name = p.name + " 副本"; c.isAI = false
-                                model.saveUserProfile(c, select: true)
-                            }
-                            if isUserSaved {
-                                Button("删除曲线", role: .destructive) { showDeleteConfirm = true }
-                            }
-                        } label: {
-                            HStack { Image(systemName: "ellipsis"); Text("更多") }.font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 8).background(Theme.softCard).clipShape(Capsule())
-                        }.buttonStyle(.plain).foregroundStyle(Theme.ink)
+                    .buttonStyle(.plain)
+                    .studioCardStyle(scheme: scheme, radius: 14)
+
+                    if planExpanded {
+                        planBody(p, waters: waters)
+                            .padding(.top, 8)
                     }
+
+                    // Stage target preview chart card
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("压力/流量曲线").font(.system(size: 14, weight: .medium)).foregroundColor(Theme.studioMuted(scheme))
+                        StageTargetChart(profile: p, accent: Theme.studioPrimary(scheme), height: 165)
+                        Text("阶段目标示意，不代表实际时间走势。").font(.caption2).foregroundColor(Theme.studioMuted(scheme))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .studioCardStyle(scheme: scheme)
+                    .padding(.top, 14)
+                    .padding(.bottom, 20)
                 }
-                .cardStyle()
+                .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
+            }
+            .background(Theme.studioPage(scheme))
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("三栏指标").font(.caption).foregroundStyle(Theme.muted)
-                    HStack(spacing: 0) {
-                        bigMetric("设定温度", "\(p.brewTempC)", "°C")
-                        Divider().frame(height: 44)
-                        bigMetric(p.finishKind == .weight ? "目标液重" : "目标水量", "\(Int(p.finishValue))", p.finishKind == .weight ? "g" : "mL")
-                        Divider().frame(height: 44)
-                        bigMetric("阶段数", "\(p.stages.count)", "阶段")
-                    }
-                }
-                .cardStyle()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("阶段压力目标").font(.headline).foregroundStyle(Theme.ink)
-                    StageTargetChart(profile: p, height: 220)
-                    Text("阶段目标示意，不代表实际时间走势。").font(.caption2).foregroundStyle(Theme.muted)
-
-                    Button { withAnimation { showFullParams.toggle() } } label: {
-                        HStack { Text("查看完整参数").font(.subheadline.bold()); Spacer(); Image(systemName: showFullParams ? "chevron.up" : "chevron.right").font(.caption) }
-                            .foregroundStyle(accent.accent).padding(.top, 4)
-                    }.buttonStyle(.plain)
-
-                    if showFullParams {
-                        Divider()
-                        ForEach(Array(p.stages.enumerated()), id: \.offset) { idx, st in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text("阶段 \(idx + 1) · \(st.label)").font(.subheadline.bold())
-                                    Spacer()
-                                    Text(st.priority == .pressure ? "压力优先" : "流量优先")
-                                        .font(.caption2.bold()).padding(.horizontal, 7).padding(.vertical, 3)
-                                        .background(st.priority == .pressure ? Color(hex: 0xE6F0FE) : Theme.selectedSoft).clipShape(Capsule())
-                                }
-                                Text(st.priority == .pressure
-                                     ? String(format: "压力 %.1f bar · 泵运行 %d 秒 · 后等待 %d 秒", st.pressure, st.duration, st.waitAfter)
-                                     : String(format: "流量 %.1f ml/s · 泵运行 %d 秒 · 后等待 %d 秒", st.flow, st.duration, st.waitAfter))
-                                    .font(.caption).foregroundStyle(Theme.muted)
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                    if !p.notes.isEmpty {
-                        Text(p.notes).font(.caption).foregroundStyle(Theme.muted).padding(.top, 4)
-                    }
-                }
-                .cardStyle()
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("槽位与下发").font(.headline)
-                    HStack {
-                        Text("绑定到首页 A–D 槽位").font(.subheadline)
-                        Spacer()
-                        Menu("选择槽位") {
-                            ForEach(1...4, id: \.self) { slot in
-                                Button("槽位 \(model.slotLabel(slot))") { model.bindSlot(slot, profile: p); model.showToast("已绑定到槽位 \(model.slotLabel(slot))") }
-                            }
-                        }.font(.caption.bold()).foregroundStyle(accent.accent)
-                    }
-                    Button { showBindConfirm = true } label: {
-                        Text("写入机身实体一键槽位…").font(.caption).foregroundStyle(Theme.muted)
-                    }.buttonStyle(.plain).disabled(!machine.isConnected)
-                    if isPreset {
-                        Text("内置预置曲线不可直接覆盖；点击「编辑」保存时会自动另存为我的曲线。").font(.caption2).foregroundStyle(Theme.muted)
-                    }
-                }
-                .cardStyle()
-
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.readyGreen)
-                    Text("可用于萃取").font(.subheadline.weight(.medium)).foregroundStyle(Theme.readyGreen)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
+            // Bottom CTA bar: 使用此曲线 (curve_use)
+            VStack(spacing: 0) {
+                Rectangle().fill(Theme.studioBorder(scheme)).frame(height: 1)
                 Button {
-                    model.selectedProfileID = p.id
-                    model.brewPrepProfile = p
+                    model.openExtraction(profile: p)
                 } label: {
-                    HStack(spacing: 6) {
-                        Text("用于本杯").font(.headline.bold())
-                        Image(systemName: "arrow.right")
-                    }
-                    .foregroundStyle(.white).frame(maxWidth: .infinity).padding(.vertical, 15)
-                    .background(Theme.readyGreen).clipShape(RoundedRectangle(cornerRadius: 14))
+                    Text("使用此曲线")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundColor(Theme.studioOnPrimary(scheme))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(Theme.studioPrimary(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            .padding(14)
+            .background(Theme.shellBg(scheme))
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                HStack(spacing: 14) {
+                    Button { model.toggleFavorite(p.id) } label: {
+                        Image(systemName: model.isFavorite(p.id) ? "star.fill" : "star")
+                            .font(.system(size: 17))
+                            .foregroundColor(Theme.studioInk(scheme))
+                    }
+                    Button {
+                        model.editorLaunch = EditorLaunch(profile: p)
+                    } label: {
+                        StudioGlyph(kind: "edit", color: Theme.studioInk(scheme)).frame(width: 22, height: 22)
+                    }
+                    .accessibilityLabel(isPreset ? "另存参数草稿" : "编辑草稿")
+                }
+            }
         }
     }
 
-    private func bigMetric(_ label: String, _ value: String, _ unit: String) -> some View {
-        VStack(spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(Theme.muted)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.title.bold()).foregroundStyle(Theme.ink)
-                Text(unit).font(.caption.bold()).foregroundStyle(Theme.muted)
-            }
-        }.frame(maxWidth: .infinity)
+    private func heroSummary(_ p: BrewProfile, waters: [Double]) -> String {
+        let isLocalCustom = model.userProfiles.contains(where: { $0.id == p.id }) && !BrewProfile.presets.contains(where: { $0.id == p.id })
+        var parts: [String] = [isLocalCustom ? "本地草稿" : curveCategoryLabel(p)]
+        parts.append(formatAmountMl(totalWaterMl(p, waters: waters)))
+        if p.finishKind == .weight {
+            parts.append(String(format: "%.1f g", p.finishValue))
+        }
+        return parts.joined(separator: " · ")
     }
 
-    private func shareText(_ p: BrewProfile) -> String {
-        let stages = p.stages.map { "  - \($0.label): \($0.priority == .pressure ? "压力 \($0.pressure) bar" : "流量 \($0.flow) ml/s") / \($0.duration)s / 等待 \($0.waitAfter)s" }.joined(separator: "\n")
-        return "【OpenDATA 萃取曲线】\(p.name)\n水温 \(p.brewTempC)°C · 目标 \(Int(p.finishValue))\(p.finishKind == .weight ? "g" : "mL") · \(p.stages.count) 阶段\n\(stages)"
+    private func totalWaterMl(_ p: BrewProfile, waters: [Double]) -> Double {
+        waters.reduce(0, +)
+    }
+
+    private func planBody(_ p: BrewProfile, waters: [Double]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(stride(from: 0, to: p.stages.count, by: 2)), id: \.self) { rowStart in
+                HStack(alignment: .top, spacing: 12) {
+                    stageCard(p, idx: rowStart, water: waters.indices.contains(rowStart) ? waters[rowStart] : 0)
+                    if rowStart + 1 < p.stages.count {
+                        stageCard(p, idx: rowStart + 1, water: waters.indices.contains(rowStart + 1) ? waters[rowStart + 1] : 0)
+                    } else {
+                        Color.clear.frame(maxWidth: .infinity, minHeight: 1)
+                    }
+                }
+                .padding(.top, 8)
+            }
+
+            Text("水量分配")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(Theme.studioMuted(scheme))
+                .padding(.top, 16)
+            Text("合计 \(formatAmountMl(waters.reduce(0, +)))")
+                .font(.system(size: 14))
+                .foregroundColor(Theme.studioInk(scheme))
+                .padding(.top, 4)
+
+            // Water allocation stacked bar
+            let total = max(0.1, waters.reduce(0, +))
+            GeometryReader { geo in
+                HStack(spacing: 1) {
+                    ForEach(Array(p.stages.enumerated()), id: \.offset) { idx, st in
+                        let w = waters.indices.contains(idx) ? waters[idx] : 0
+                        Rectangle()
+                            .fill(st.priority == .flow ? Color(hex: 0x087A78) : Color(hex: 0x176BD1))
+                            .frame(width: max(0, (geo.size.width - CGFloat(p.stages.count - 1)) * CGFloat(w / total)))
+                    }
+                }
+            }
+            .frame(height: 10)
+            .padding(.top, 8)
+        }
+    }
+
+    private func stageCard(_ p: BrewProfile, idx: Int, water: Double) -> some View {
+        let st = p.stages[idx]
+        let isFlow = st.priority == .flow
+        let accentColor = isFlow ? Color(hex: 0x087A78) : Color(hex: 0x176BD1)
+        let value = isFlow ? st.flow : st.pressure
+        let unit = isFlow ? "mL/s" : "bar"
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(String(format: "%02d  ", idx + 1) + (isFlow ? "流量控制" : "压力控制"))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(accentColor)
+                .lineLimit(1)
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
+                Text(String(format: "%.1f", value))
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundColor(Theme.studioInk(scheme))
+                Text(unit).font(.system(size: 14)).foregroundColor(accentColor)
+            }
+            Text("阶段注水量  \(formatAmountMl(water))")
+                .font(.system(size: 13))
+                .foregroundColor(accentColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text("运行 \(Int(st.duration))s" + (st.waitAfter > 0 ? " · 浸泡 \(Int(st.waitAfter))s" : ""))
+                .font(.system(size: 12))
+                .foregroundColor(Theme.studioMuted(scheme))
+        }
+        .padding(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .studioCardStyle(scheme: scheme, radius: 14)
     }
 }
 
@@ -366,6 +559,7 @@ struct ProfileEditorView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var machine: MachineManager
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
     @State private var draft: BrewProfile
     @State private var saved = false
@@ -385,20 +579,20 @@ struct ProfileEditorView: View {
             VStack(spacing: 14) {
                 if launch.sourceProposalID != nil && !saved {
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "hand.raised.fill").foregroundStyle(accent.accent)
+                        Image(systemName: "hand.raised.fill").foregroundColor(accent.accent)
                         Text("这是来自提案的草稿。在这里核对并点击「保存到曲线库」才会入库；在此之前没有改动任何已保存曲线或咖啡机。")
-                            .font(.caption).foregroundStyle(Theme.ink)
+                            .font(.caption).foregroundColor(Theme.ink)
                     }
                     .padding(12).background(accent.selectedBg).clipShape(RoundedRectangle(cornerRadius: 12))
                 }
                 if isPresetSource && !saved {
                     Text("正在编辑内置预置曲线：点击保存将自动另存为「我的曲线」，不会修改原预置。")
-                        .font(.caption).foregroundStyle(Color.orange).padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.warningBg).clipShape(RoundedRectangle(cornerRadius: 10))
+                        .font(.caption).foregroundColor(Color.orange).padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.warningBg).clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
                 VStack(spacing: 10) {
-                    HStack { Text("名称").frame(width: 64, alignment: .leading).foregroundStyle(Theme.muted); TextField("曲线名称", text: $draft.name).textFieldStyle(.roundedBorder) }
-                    HStack { Text("标签").frame(width: 64, alignment: .leading).foregroundStyle(Theme.muted); TextField("如：浅烘水洗 / 中深烘", text: $draft.roastTag).textFieldStyle(.roundedBorder) }
+                    HStack { Text("名称").frame(width: 64, alignment: .leading).foregroundColor(Theme.muted); TextField("曲线名称", text: $draft.name).textFieldStyle(.roundedBorder) }
+                    HStack { Text("标签").frame(width: 64, alignment: .leading).foregroundColor(Theme.muted); TextField("如：浅烘水洗 / 中深烘", text: $draft.roastTag).textFieldStyle(.roundedBorder) }
                     Stepper("设定水温：\(draft.brewTempC) °C", value: $draft.brewTempC, in: 85...100)
                     Picker("结束方式", selection: $draft.finishKind) {
                         Text("按液重 (g)").tag(FinishKind.weight)
@@ -406,10 +600,10 @@ struct ProfileEditorView: View {
                     }.pickerStyle(.segmented)
                     VStack(alignment: .leading) {
                         Text("目标值：\(Int(draft.finishValue)) \(draft.finishKind == .weight ? "g" : "mL")").font(.subheadline.bold())
-                        Slider(value: $draft.finishValue, in: draft.finishKind == .weight ? 10...120 : 20...220, step: 1)
+                        Slider(value: $draft.finishValue, in: draft.finishKind == .weight ? 10...120 : 20...220, step: 1).tint(Theme.studioPrimary(scheme))
                     }
                     HStack(alignment: .top) {
-                        Text("备注").frame(width: 64, alignment: .leading).foregroundStyle(Theme.muted)
+                        Text("备注").frame(width: 64, alignment: .leading).foregroundColor(Theme.muted)
                         TextField("风味思路或调参说明", text: $draft.notes, axis: .vertical).textFieldStyle(.roundedBorder)
                     }
                 }
@@ -433,7 +627,7 @@ struct ProfileEditorView: View {
                 Button { addStage() } label: {
                     Label("添加阶段（\(draft.stages.count)/12）", systemImage: "plus.circle.fill").font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical, 10)
                 }
-                .buttonStyle(.bordered).tint(accent.accent).disabled(draft.stages.count >= 12)
+                .buttonStyle(.bordered).tint(Theme.studioPrimary(scheme)).disabled(draft.stages.count >= 12)
 
                 if !saveErrors.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
@@ -450,13 +644,13 @@ struct ProfileEditorView: View {
                             Button("下发到工作槽") {
                                 model.runAsyncAction("下发曲线") { _ = try await machine.uploadProfile(draft); return () }
                             }.buttonStyle(.bordered).tint(accent.accent).disabled(!machine.isConnected)
-                            Button("下发并用于本杯 →") {
+                            Button("用于本杯 →") {
+                                let toOpen = draft
                                 dismiss()
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                                    model.selectedProfileID = draft.id
-                                    model.brewPrepProfile = draft
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                    model.openExtraction(profile: toOpen)
                                 }
-                            }.buttonStyle(.borderedProminent).tint(Theme.readyGreen)
+                            }.buttonStyle(.borderedProminent).tint(Theme.studioPrimary(scheme))
                         }
                         if !uploadStatus.isEmpty { Text(uploadStatus).font(.caption).foregroundStyle(Theme.muted) }
                     }
@@ -464,13 +658,13 @@ struct ProfileEditorView: View {
                 }
 
                 Button(action: saveTapped) {
-                    Text("保存到曲线库").font(.headline.bold()).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent.accent).clipShape(RoundedRectangle(cornerRadius: 14))
+                    Text("保存到曲线库").font(.headline.bold()).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 14).background(Theme.studioPrimary(scheme)).clipShape(RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
             }
             .padding(14)
         }
-        .background(Theme.pageBg(for: .light))
+        .background(Theme.studioPage(scheme))
         .navigationTitle("曲线编辑器")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -480,7 +674,6 @@ struct ProfileEditorView: View {
 
     private func addStage() {
         guard draft.stages.count < 12 else { return }
-        // Insert new stage BEFORE last stage (last stage must have waitAfter=0), or keep last clean
         draft.stages.append(BrewStage(label: "阶段 \(draft.stages.count + 1)", duration: 6, priority: .pressure, pressure: 8.0, flow: 0, waitAfter: 0))
         for i in draft.stages.indices { draft.stages[i].waitAfter = i == draft.stages.count - 1 ? 0 : draft.stages[i].waitAfter }
         saved = false
@@ -554,13 +747,13 @@ private struct StageEditorCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack { Text("目标压力"); Spacer(); Text(String(format: "%.1f bar", stage.pressure)).font(.subheadline.bold()).foregroundStyle(accent.accent) }
                         .font(.caption)
-                    Slider(value: $stage.pressure, in: 0...min(maxPressure, 10.5), step: 0.1)
+                    Slider(value: $stage.pressure, in: 0...min(maxPressure, 10.5), step: 0.1).tint(accent.accent)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack { Text("目标流量"); Spacer(); Text(String(format: "%.1f ml/s", stage.flow)).font(.subheadline.bold()).foregroundStyle(accent.accent) }
                         .font(.caption)
-                    Slider(value: $stage.flow, in: 0...8.0, step: 0.1)
+                    Slider(value: $stage.flow, in: 0...8.0, step: 0.1).tint(accent.accent)
                 }
             }
 
@@ -604,7 +797,7 @@ struct ProposalInboxView: View {
                             Text(prop.summary).font(.caption).foregroundStyle(Theme.muted)
                             HStack(spacing: 12) {
                                 Button("去确认") { dismiss(); open(prop) }
-                                    .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName)).font(.caption)
+                                    .buttonStyle(.borderedProminent).tint(Color(hex: 0x111113)).font(.caption)
                                 Button("忽略", role: .destructive) { model.dismissProposalFromInbox(prop) }
                                     .font(.caption)
                             }

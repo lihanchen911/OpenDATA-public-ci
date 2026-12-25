@@ -42,6 +42,7 @@ final class AppModel: ObservableObject {
     @Published var inboxProposals: [InboxProposal] = []
     @Published var isAIChatPresented = false
     @Published var isExtractionVisible = false
+    @Published var extractionSessionID: UUID = UUID()
     @Published var brewPrepProfile: BrewProfile? = nil
     @Published var editorLaunch: EditorLaunch? = nil
     @Published var beanFormDraft: BeanBatch? = nil
@@ -143,6 +144,15 @@ final class AppModel: ObservableObject {
 
     var selectedProfile: BrewProfile {
         allProfiles.first(where: { $0.id == selectedProfileID }) ?? BrewProfile.presets[0]
+    }
+
+
+    func openExtraction(profile: BrewProfile) {
+        selectedProfileID = profile.id
+        touchRecentProfile(profile.id)
+        brewPrepProfile = nil
+        extractionSessionID = UUID()
+        isExtractionVisible = true
     }
 
     func showToast(_ text: String) {

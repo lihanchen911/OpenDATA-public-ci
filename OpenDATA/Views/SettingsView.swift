@@ -171,7 +171,7 @@ struct SettingsView: View {
                     HStack {
                         Text("版本").font(.subheadline)
                         Spacer()
-                        Text("0.2.0 (OpenHOYI 移植版) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
+                        Text("0.3.0 (OpenHOYI Studio UI 适配) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
                     }
                     Text("本 App 基于 OpenHOYI（GPL-2.0-only）的界面、图标、表盘、提示词与工具/权限架构移植并适配温豆季 DATA-S，非 OpenHOYI 或温豆季官方出品。协议实现参考公开开源社区资料，尚未经你的真机全面回归，请先使用演示模式和小粉量测试。")
                         .font(.caption2).foregroundStyle(Theme.muted)
@@ -180,6 +180,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("设置")
+            .tint(Color(hex: 0x111113))
             .onAppear {
                 mcpEnabled = UserDefaults.standard.bool(forKey: "mcpEnabled")
                 scaleBridgeOn = (machine.integrationFlags & 0x04) != 0

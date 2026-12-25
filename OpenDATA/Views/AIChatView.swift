@@ -48,7 +48,7 @@ struct AIChatView: View {
 
                 inputBar
             }
-            .background(Theme.pageBg(for: .light))
+            .background(Color(hex: 0xF2F2EF))
             .navigationTitle("HOYI.AI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,7 +101,7 @@ struct AIChatView: View {
                 }.padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
-        .background(Color(hex: 0xFAF9F6))
+        .background(Color(hex: 0xF2F2EF))
     }
 
     private var welcomePane: some View {
@@ -152,7 +152,7 @@ struct AIChatView: View {
             }
             .padding(8).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
             Text("DeepSeek 对话内容仅在你主动提问时发送 · 工具调用最多 16 次/轮").font(.caption2).foregroundStyle(Theme.muted)
-        }.padding(.horizontal, 12).padding(.vertical, 8).background(Theme.pageBg(for: .light))
+        }.padding(.horizontal, 12).padding(.vertical, 8).background(Color(hex: 0xF2F2EF))
     }
 
     private func applyTemplate(_ t: AIPromptTemplate) {

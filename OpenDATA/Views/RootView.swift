@@ -1,5 +1,5 @@
-// Bottom navigation & extraction nav-lock pattern adapted from OpenHOYI
-// TaskNavigationModel.kt, TaskNavigationView.kt, MainActivity.kt (GPL-2.0).
+// Outer shell ported 1:1 from OpenHOYI TaskPageFrame.kt, TaskShellStatusView.kt,
+// TaskNavigationView.kt, TaskNavigationModel.kt in STUDIO mode (GPL-2.0-only).
 import SwiftUI
 import OpenDATACore
 
@@ -12,7 +12,7 @@ enum OHDest: String, CaseIterable {
         case .curves: return "曲线"
         case .history: return "历史"
         case .beans: return "豆子"
-        case .scale: return "秤"
+        case .scale: return "秤" // task_scale_bottom_tab in BOTTOM mode
         case .settings: return "设置"
         }
     }
@@ -32,12 +32,12 @@ enum OHDest: String, CaseIterable {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var machine: MachineManager
+    @EnvironmentObject private var scale: DirectScaleManager
     @Environment(\.colorScheme) private var scheme
 
     @State private var destination: OHDest = .home
     @State private var showOnboarding = false
-
-    private var accent: OHThemeKey { OHThemeKey.fromStored(model.settings.accentName) }
+    @State private var showMachineConnect = false
 
     private var visibleDests: [OHDest] {
         var list: [OHDest] = [.home, .curves, .history]
@@ -48,34 +48,38 @@ struct RootView: View {
     }
 
     var body: some View {
-        ZStack {
-            if model.isExtractionVisible {
-                ExtractionRunningView()
-                    .transition(.opacity)
-            } else {
-                VStack(spacing: 0) {
-                    Group {
-                        switch destination {
-                        case .home: HomeView(onSelectTab: { destination = $0 })
-                        case .curves: CurvesView()
-                        case .history: HistoryView()
-                        case .beans: BeansView()
-                        case .scale: ScaleView()
-                        case .settings: SettingsView()
-                        }
+        VStack(spacing: 0) {
+            // shellStatus: index 0 of pageContent in TaskPageFrame BOTTOM mode
+            shellStatusBar
+
+            Group {
+                if model.isExtractionVisible {
+                    ExtractionRunningView()
+                        .id(model.extractionSessionID)
+                } else {
+                    switch destination {
+                    case .home: HomeView(onSelectTab: { destination = $0 })
+                    case .curves: CurvesView()
+                    case .history: HistoryView()
+                    case .beans: BeansView()
+                    case .scale: ScaleView()
+                    case .settings: SettingsView()
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    bottomBar
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.studioPage(scheme))
+
+            bottomBar
         }
+        .background(Theme.shellBg(scheme))
         .overlay(alignment: .top) {
             if let toast = model.toastText, !toast.isEmpty {
                 Text(toast)
-                    .font(.caption.weight(.medium)).foregroundStyle(.white).multilineTextAlignment(.center)
+                    .font(.caption.weight(.medium)).foregroundColor(.white).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(Color.black.opacity(0.82)).clipShape(Capsule())
-                    .padding(.top, 54)
+                    .background(Color.black.opacity(0.86)).clipShape(Capsule())
+                    .padding(.top, 52)
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -86,6 +90,7 @@ struct RootView: View {
         .sheet(item: $model.beanFormDraft) { bean in BeanFormSheet(initialBean: bean) }
         .sheet(item: $model.reviewDraftLaunch) { launch in ReviewDraftSheet(launch: launch) }
         .sheet(isPresented: $model.inboxSheetPresented) { NavigationStack { ProposalInboxView() } }
+        .sheet(isPresented: $showMachineConnect) { MachineConnectSheet() }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
                 UserDefaults.standard.set(true, forKey: "opendata.oh.onboarded")
@@ -100,25 +105,204 @@ struct RootView: View {
         .onChange(of: model.settings.showScaleInNav) { v in if !v && destination == .scale { destination = .home } }
     }
 
-    private var bottomBar: some View {
-        VStack(spacing: 0) {
-            Rectangle().fill(Theme.borderColor(for: scheme)).frame(height: 0.5)
-            HStack(spacing: 0) {
-                ForEach(visibleDests, id: \.self) { item in
-                    Button { destination = item } label: {
-                        VStack(spacing: 3) {
-                            OHVectorIcon(name: item.iconName, color: destination == item ? accent.accent : Theme.muted)
-                                .frame(width: 22, height: 22)
-                            Text(item.label).font(.system(size: 11, weight: destination == item ? .semibold : .regular))
-                                .foregroundStyle(destination == item ? accent.accent : Theme.muted)
+    // MARK: TaskShellStatusView (BOTTOM mode: two horizontal card groups)
+    private var shellStatusBar: some View {
+        let brewOn = machine.config.brewBoilerEnabled
+        let machineDotColor: Color = machine.isConnected && machine.isReady ? Theme.readyGreen : (machine.isConnected ? Color.orange : Theme.studioMuted(scheme))
+        let machineStatus: String = !machine.isConnected ? "未连接" : (machine.isReady ? (brewOn ? "待机" : "已休眠") : "连接中")
+
+        let scaleBridgeOn = (machine.integrationFlags & 0x04) != 0
+        let scaleOn = scale.isConnected || scaleBridgeOn || scale.isDemoScale
+        let scaleStatus: String = scale.isDemoScale ? "演示秤" : (scale.isConnected ? "已连接" : (scaleBridgeOn ? "机身桥接" : "未连接"))
+
+        return HStack(spacing: 8) {
+            // Coffee group
+            HStack(spacing: 6) {
+                Button { destination = .settings } label: {
+                    VStack(spacing: 1) {
+                        Text("咖啡机")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(Theme.shellInk(scheme))
+                        HStack(spacing: 4) {
+                            Circle().fill(machineDotColor).frame(width: 6, height: 6)
+                            Text(machineStatus)
+                                .font(.system(size: 13))
+                                .foregroundColor(Theme.studioMuted(scheme))
+                                .lineLimit(1)
                         }
-                        .frame(maxWidth: .infinity).frame(height: 52)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if machine.isConnected {
+                    shellActionButton(title: brewOn ? "休眠" : "唤醒", icon: brewOn ? "moon" : "spark") {
+                        model.runAsyncAction("切换锅炉加热") {
+                            try await machine.setBoiler(brewEnabled: !brewOn, steamEnabled: brewOn ? false : nil)
+                        }
+                    }
+                } else {
+                    shellActionButton(title: machine.isMockMode ? "连接中" : "连接", icon: "retry") {
+                        if machine.isMockMode { return }
+                        showMachineConnect = true
+                    }
                 }
             }
-            .background(Theme.surface(for: scheme))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(Theme.studioCard(scheme))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            // Scale group
+            HStack(spacing: 6) {
+                Button { destination = .scale } label: {
+                    VStack(spacing: 1) {
+                        Text("电子秤")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(Theme.shellInk(scheme))
+                        HStack(spacing: 4) {
+                            Circle().fill(scaleOn ? Theme.readyGreen : Theme.studioMuted(scheme)).frame(width: 6, height: 6)
+                            Text(scaleStatus)
+                                .font(.system(size: 13))
+                                .foregroundColor(Theme.studioMuted(scheme))
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if scaleOn {
+                    shellActionButton(title: "断开", icon: "disconnect") {
+                        if scale.isConnected || scale.isDemoScale { scale.disconnect() }
+                        if scaleBridgeOn && machine.isConnected {
+                            model.runAsyncAction("断开桥接秤") { try await machine.disconnectMachineScale() }
+                        }
+                    }
+                } else {
+                    shellActionButton(title: "连接", icon: "retry") {
+                        destination = .scale
+                        scale.startScan()
+                    }
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(Theme.studioCard(scheme))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .padding(EdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8))
+        .background(Theme.shellBg(scheme))
+    }
+
+    private func shellActionButton(title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                StudioGlyph(kind: icon, color: Theme.shellInk(scheme)).frame(width: 17, height: 17)
+                Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            .foregroundColor(Theme.shellInk(scheme))
+            .padding(.horizontal, 7)
+            .frame(minHeight: 40)
+            .background(Theme.actionIdleBg(scheme))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: TaskNavigationView STUDIO BOTTOM (active: #111113 bg radius 14 + #FFFFFF icon/label)
+    private var bottomBar: some View {
+        HStack(spacing: 0) {
+            ForEach(visibleDests, id: \.self) { item in
+                let activeDest: OHDest = model.isExtractionVisible ? .home : destination
+                let isActive = activeDest == item
+                let tint = isActive ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme)
+                Button {
+                    if model.isExtractionVisible {
+                        model.showToast("萃取进行中，暂不可切换页面")
+                        return
+                    }
+                    destination = item
+                } label: {
+                    VStack(spacing: 2) {
+                        StudioNavIcon(dest: item, color: tint).frame(width: 20, height: 20)
+                        Text(item.label)
+                            .font(.system(size: 11, weight: isActive ? .bold : .medium))
+                            .foregroundColor(tint)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 48)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(isActive ? Theme.shellInk(scheme) : Color.clear)
+                    )
+                    .padding(.horizontal, 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
+        .background(Theme.shellBg(scheme))
+    }
+}
+
+struct MachineConnectSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var machine: MachineManager
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if machine.discovered.isEmpty {
+                        Text(machine.isMockMode ? "当前处于演示模式（设置里可关闭演示模式以连接真机）" : "正在扫描附近的温豆季 DATA-S…")
+                            .font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
+                    }
+                    ForEach(machine.discovered) { dev in
+                        Button {
+                            machine.connect(peripheralID: dev.id)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(dev.name.isEmpty ? "DATA-S" : dev.name)
+                                        .font(.subheadline.weight(.medium)).foregroundColor(Theme.studioInk(scheme))
+                                    Text("RSSI \(dev.rssi) dBm · \(dev.shortID)")
+                                        .font(.caption).foregroundColor(Theme.studioMuted(scheme))
+                                }
+                                Spacer()
+                                if dev.isLikelyData {
+                                    Text("DATA").font(.caption2.bold())
+                                        .padding(.horizontal, 8).padding(.vertical, 3)
+                                        .background(Theme.selectedSoft).clipShape(Capsule())
+                                }
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("连接前请确认温豆季官方 App 已退出连接（蓝牙一对一占用）。")
+                }
+            }
+            .navigationTitle("连接咖啡机")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { machine.stopScan(); dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("重新扫描") { machine.startScan(expanded: true) }
+                }
+            }
+            .onAppear { machine.startScan(expanded: true) }
+            .onDisappear { machine.stopScan() }
         }
     }
 }
@@ -126,38 +310,53 @@ struct RootView: View {
 struct OnboardingView: View {
     var onDone: () -> Void
     @State private var acknowledged = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Spacer(minLength: 20)
-            ZStack {
-                RoundedRectangle(cornerRadius: 22).fill(Theme.key().accent).frame(width: 72, height: 72)
-                OHVectorIcon(name: "nav_home", color: .white).frame(width: 38, height: 38)
-            }
-            Text("欢迎使用 OpenDATA").font(.largeTitle.bold()).foregroundStyle(Theme.ink)
-            Text("基于 OpenHOYI 界面与交互蓝本移植，专为温豆季 DATA-S 打造。").font(.subheadline).foregroundStyle(Theme.muted)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ZStack(alignment: .topLeading) {
+                    RadialGradient(colors: [Color.white, Color(hex: 0xF2F2EF)], center: .center, startRadius: 8, endRadius: 160)
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("OpenHOYI  [Studio]").font(.system(size: 11, weight: .bold)).foregroundColor(Theme.studioMuted(scheme))
+                            Spacer()
+                        }
+                        Image("hoyi_machine").resizable().scaledToFit().frame(maxHeight: 110)
+                    }
+                    .padding(12)
+                }
+                .frame(height: 150)
+                .background(Theme.studioCard(scheme))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 12) {
-                Label("内置 HOYI.AI（DeepSeek）与 Open MCP。AI 与外部工具只能读取状态、生成提案，绝不直接启动机器。", systemImage: "sparkles")
-                Label("所有曲线提案只会在你打开原生编辑器并手动点「保存」后入库；下发咖啡机需你再次确认并校验回执。", systemImage: "hand.raised.fill")
-                Label("萃取界面全屏锁定底部导航，底部红色「立即停止萃取」键无需二次确认。锅炉高温有烫伤风险，请在场看护。", systemImage: "exclamationmark.triangle.fill")
-                Label("第三方协议依据公开开源社区整理，尚未在你的 DATA-S 真机全面验证。首次使用建议开启「演示模式」或空载小水量测试。", systemImage: "checkmark.shield")
-            }
-            .font(.caption).foregroundStyle(Theme.ink).padding(16).background(Theme.softCard).clipShape(RoundedRectangle(cornerRadius: 16))
+                Text("OpenDATA").font(.system(size: 32, weight: .bold)).foregroundColor(Theme.studioInk(scheme))
+                Text("OpenHOYI STUDIO 界面 · 适配温豆季 DATA-S").font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
 
-            Toggle("我已了解安全边界与开源协议（GPL-2.0）说明", isOn: $acknowledged)
-                .font(.subheadline.bold()).tint(Theme.accent("classic"))
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("HOYI.AI（DeepSeek）与 Open MCP 只能读取状态、生成提案，绝不直接启动机器。", systemImage: "sparkles")
+                    Label("所有提案只在你打开原生编辑器并手动点「保存」后入库；下发咖啡机需你确认并校验回执。", systemImage: "hand.raised")
+                    Label("萃取页底部导航锁定，红色「立即停止」键无需二次确认；离开萃取页后首页底部仍保留停止键。", systemImage: "exclamationmark.triangle")
+                    Label("第三方协议依据公开开源社区整理，尚未在你的 DATA-S 真机全面验证，首次建议先跑演示模式或空载小水量测试。", systemImage: "checkmark.shield")
+                }
+                .font(.caption).foregroundColor(Theme.studioInk(scheme)).padding(14)
+                .studioCardStyle(scheme: scheme, radius: 14)
 
-            Button(action: onDone) {
-                Text("进入 App").font(.headline.bold()).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity).padding(.vertical, 15)
-                    .background(acknowledged ? Theme.accent("classic") : Color.gray).clipShape(RoundedRectangle(cornerRadius: 14))
+                Toggle("我已了解安全边界与开源协议（GPL-2.0）说明", isOn: $acknowledged)
+                    .font(.subheadline.bold()).tint(Theme.studioPrimary(scheme)).foregroundColor(Theme.studioInk(scheme))
+
+                Button(action: onDone) {
+                    Text("进入 App").font(.system(size: 18, weight: .bold))
+                        .foregroundColor(acknowledged ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme))
+                        .frame(maxWidth: .infinity).frame(height: 54)
+                        .background(acknowledged ? Theme.studioPrimary(scheme) : Theme.actionIdleBg(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(!acknowledged)
             }
-            .buttonStyle(.plain)
-            .disabled(!acknowledged)
-            Spacer()
+            .padding(20)
         }
-        .padding(24)
-        .background(Theme.pageBg(for: .light))
+        .background(Theme.studioPage(scheme))
     }
 }
