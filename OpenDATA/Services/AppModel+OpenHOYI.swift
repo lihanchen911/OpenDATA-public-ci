@@ -200,3 +200,11 @@ extension AppModel {
         return p
     }
 }
+
+
+@MainActor
+extension AppModel {
+    func clearLivePreviewSamples() {
+        liveCurveSamples = []
+    }
+}
