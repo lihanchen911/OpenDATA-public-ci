@@ -67,8 +67,10 @@ private final class Moto80BLETransport: NSObject, CBCentralManagerDelegate, CBPe
         }
         wantsScan = true
         if !central.isScanning {
-            // Custom Service 不在广播包内，必须全量扫描后按名称过滤（与官方/Decaid 一致）
-            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+            // Custom Service 不在广播包内，必须全量扫描后按名称过滤（与官方/Decaid 一致）。
+            // 开启 AllowDuplicates：名字 "BOOKOO MT80 xxxxxxxx" 较长常在 Scan Response 中晚一包到，
+            // 若不允许重复发现，首包无名被过滤后系统可能不再回调导致永远扫不到；上层已对 UI 更新节流防抖。
+            central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         }
     }
 
@@ -175,8 +177,8 @@ private final class Moto80BLETransport: NSObject, CBCentralManagerDelegate, CBPe
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let name = (localName?.isEmpty == false ? localName! : (peripheral.name ?? ""))
-        guard !name.isEmpty, Moto80Protocol.isMotto80Name(name) else { return }
         peripherals[peripheral.identifier] = peripheral
+        guard !name.isEmpty, Moto80Protocol.isMotto80Name(name) else { return }
         onDiscover?(Motto80Candidate(id: peripheral.identifier, name: name, rssi: RSSI.intValue))
     }
 
@@ -279,10 +281,9 @@ private final class Moto80BLETransport: NSObject, CBCentralManagerDelegate, CBPe
     }
 
     private func notifySubscribed(_ peripheral: CBPeripheral, tx: CBCharacteristic) {
-        let mtuWrite = peripheral.maximumWriteValueLength(for: rxChar?.properties.contains(.write) == true ? .withResponse : .withoutResponse)
-        // 官方上限 min(ATT_MTU-3, 512)；封顶 128 字节兼顾固件接收缓冲保守性与速度（保底 20 字节）
-        let packetLen = min(max(mtuWrite, 20), 128)
-        onSubscribed?(packetLen)
+        // 对齐官方参考客户端 SAFE_WRITE_PACKET_LEN = 20：默认 ATT MTU 23 下任何平台都安全。
+        // 不因高 MTU 放宽到 128 字节，避免固件接收缓冲溢出导致分片丢失、JSON 粘连超时。
+        onSubscribed?(20)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
@@ -339,6 +340,8 @@ final class DirectGrinderManager: ObservableObject {
     @Published var baseInfo: Moto80BaseInfo?
     @Published var settings = Moto80GeneSettings()
     @Published var presets: [Moto80Preset] = []
+    @Published var tombstones: [Moto80Tombstone] = []
+    @Published var isRecycleBinLoading = false
     @Published var sections: [Moto80Section] = []
 
     /// 由 AppModel 注入，用于全局轻提示
@@ -369,7 +372,13 @@ final class DirectGrinderManager: ObservableObject {
     private var requestQueue: [QueuedRequest] = []
     private var requestTokenCounter = 0
 
+    // 扫描候选节流（配合 AllowDuplicatesKey=true，防 5–10Hz 广播包触发整页高频刷新）
+    private var candidateLastUpdate: [UUID: (date: Date, rssi: Int)] = [:]
+    private var lastHeartbeatPublishAt: Date = .distantPast
+
     // 演示模式内存数据
+    private var demoTombstones: [Moto80Tombstone] = []
+    private var demoDeletedSeq: Int = 10
     private var demoTimer: Timer?
     private var autoConnectUUID: UUID?
 
@@ -388,10 +397,20 @@ final class DirectGrinderManager: ObservableObject {
         transport.onDiscover = { [weak self] c in
             Task { @MainActor in
                 guard let self else { return }
+                let now = Date()
                 if let idx = self.candidates.firstIndex(where: { $0.id == c.id }) {
-                    self.candidates[idx] = c
+                    let prev = self.candidates[idx]
+                    let last = self.candidateLastUpdate[c.id]
+                    let nameImproved = c.name != prev.name && c.name.count > prev.name.count
+                    let due = last.map { now.timeIntervalSince($0.date) >= 1.5 } ?? true
+                    let rssiJump = abs(c.rssi - prev.rssi) >= 4
+                    if nameImproved || due || rssiJump {
+                        if prev != c { self.candidates[idx] = c }
+                        self.candidateLastUpdate[c.id] = (now, c.rssi)
+                    }
                 } else {
                     self.candidates.append(c)
+                    self.candidateLastUpdate[c.id] = (now, c.rssi)
                 }
                 if let target = self.autoConnectUUID, target == c.id, !self.isConnected {
                     self.autoConnectUUID = nil
@@ -436,6 +455,7 @@ final class DirectGrinderManager: ObservableObject {
 
     func startScan() {
         if isDemoMode { disconnectDemo() }
+        candidateLastUpdate.removeAll(keepingCapacity: true)
         if !isConnected { candidates.removeAll() }
         transport.scan()
         isScanning = true
@@ -465,6 +485,8 @@ final class DirectGrinderManager: ObservableObject {
         periodInfo = nil
         lastSampleAt = nil
         presets = []
+        tombstones = []
+        settings = Moto80GeneSettings()
         sections = []
         resetSessionInternal()
         transport.connect(peripheralID: peripheralID)
@@ -544,6 +566,7 @@ final class DirectGrinderManager: ObservableObject {
         autoConnectUUID = nil
         periodInfo = nil
         lastSampleAt = nil
+        tombstones = []
         resetSessionInternal()
         if !isDemoMode {
             if let reason, !reason.isEmpty {
@@ -572,13 +595,18 @@ final class DirectGrinderManager: ObservableObject {
     private func processCompleteJSON(_ complete: Data) {
         guard let msg = Moto80Protocol.parseMessage(complete) else { return }
 
-        if let base = msg.baseInfo {
+        if let base = msg.baseInfo, baseInfo != base {
             baseInfo = base
         }
 
         if let p = msg.periodInfo {
-            periodInfo = p
-            lastSampleAt = Date()
+            // 待机 5Hz 广播数值不变时不重复触发 @Published，减少 80% 无效页面重绘；运转参数变化仍实时刷新
+            if periodInfo != p { periodInfo = p }
+            let now = Date()
+            if now.timeIntervalSince(lastHeartbeatPublishAt) >= 1.0 || lastSampleAt == nil {
+                lastSampleAt = now
+                lastHeartbeatPublishAt = now
+            }
             // 同步常规设置缓存（periodInfo 覆盖全部 9 个常规设置字段）
             var s = settings
             s.feedingRpm = p.feedingRpm
@@ -590,7 +618,7 @@ final class DirectGrinderManager: ObservableObject {
             s.selectPreset = p.selectPreset
             s.autoStop = p.autoStop
             s.fastClean = p.fastClean
-            settings = s
+            if settings != s { settings = s }
 
             if !isConnected {
                 isConnected = true
@@ -837,7 +865,51 @@ final class DirectGrinderManager: ObservableObject {
         do {
             _ = try await performBusiness(module: "grindPreset", payload: Moto80Protocol.grindPresetDelete(uid: preset.uid))
             await refreshPresets()
-            onToast?("已删除预设「\(preset.name)」")
+            await refreshTombstones(silent: true)
+            onToast?("已删除「\(preset.name)」，可在回收站恢复")
+        } catch {
+            onToast?(error.localizedDescription)
+            throw error
+        }
+    }
+
+    /// 查询磨豆机垃圾箱中的已删除预设（官方 §10.6）
+    func refreshTombstones(silent: Bool = false) async {
+        guard isConnected || isDemoMode else { return }
+        isRecycleBinLoading = true
+        defer { isRecycleBinLoading = false }
+        if isDemoMode {
+            tombstones = demoTombstones.sorted { $0.deletedSeq > $1.deletedSeq }
+            return
+        }
+        do {
+            let resp = try await performBusiness(module: "grindPreset", payload: Moto80Protocol.grindPresetGetTombstones())
+            if let list = resp.tombstones() { tombstones = list }
+        } catch {
+            // 低版本固件若不支持 tombstones 查询：静默刷新时不打扰主流程，回收站内手动刷新时给出原因
+            if !silent { onToast?(error.localizedDescription) }
+        }
+    }
+
+    /// 恢复已删除预设到当前列表末尾（官方 §10.7），保留原统计数据
+    func restorePreset(_ tomb: Moto80Tombstone) async throws {
+        guard isConnected || isDemoMode else { throw Moto80ClientError.notConnected }
+        busyAction = "恢复预设"
+        defer { busyAction = nil }
+        do {
+            if !isDemoMode {
+                await refreshPresets()
+            }
+            guard presets.count < 10 else {
+                throw Moto80ClientError.rejected(code: "CONFLICT", message: "当前预设已满 10 个，请先删除不需要的预设腾出位置后再恢复")
+            }
+            _ = try await performBusiness(
+                module: "grindPreset",
+                payload: Moto80Protocol.grindPresetRestore(uid: tomb.uid, index: presets.count)
+            )
+            await refreshPresets()
+            await refreshTombstones()
+            onToast?("已恢复预设「\(tomb.lastName)」到列表末尾")
         } catch {
             onToast?(error.localizedDescription)
             throw error
@@ -873,6 +945,12 @@ final class DirectGrinderManager: ObservableObject {
             "feedingRpm": 45, "bladeGap": 235, "grindRpm": 800, "cupDetect": true,
             "brightness": 4, "standbySec": 180, "selectPreset": -1, "autoStop": true, "fastClean": false
         ], into: settings)
+        tombstones = []
+        demoDeletedSeq = 10
+        demoTombstones = [
+            Moto80Tombstone(uid: "000000000000000000000000000000d4", lastName: "深烘意式（已删）", deletedSeq: 10, deletedUtcTime: Int(Date().timeIntervalSince1970) - 600, hasStatSlot: true)
+        ]
+        tombstones = demoTombstones
         presets = [
             Moto80Preset(uid: "000000000000000000000000000000a1", name: "浅烘 SOE", bladeGap: 240, feedingRpm: 45, grindRpm: 900, totalGrinds: 42, index: 0),
             Moto80Preset(uid: "000000000000000000000000000000b2", name: "经典拼配", bladeGap: 185, feedingRpm: 55, grindRpm: 780, totalGrinds: 128, index: 1),
@@ -906,6 +984,8 @@ final class DirectGrinderManager: ObservableObject {
         periodInfo = nil
         baseInfo = nil
         presets = []
+        tombstones = []
+        demoTombstones = []
         sections = []
         statusText = "未连接 BOOKOO Motto80 磨豆机"
     }
@@ -931,7 +1011,29 @@ final class DirectGrinderManager: ObservableObject {
             return Moto80Response(module: module, isSuccess: true, data: all, errorCode: nil, errorMessage: nil, errorField: nil)
 
         case "grindPreset":
-            if op == "get" {
+            let selector = body["selector"] as? [String: Any]
+            if op == "get", selector?["type"] as? String == "tombstones" {
+                let arr: [[String: Any]] = demoTombstones.map { t in
+                    ["uid": t.uid, "lastName": t.lastName, "deletedSeq": t.deletedSeq, "deletedUtcTime": t.deletedUtcTime, "hasStatSlot": t.hasStatSlot]
+                }
+                return Moto80Response(module: module, isSuccess: true, data: arr, errorCode: nil, errorMessage: nil, errorField: nil)
+            } else if op == "restore", let uid = selector?["value"] as? String,
+                      let tIdx = demoTombstones.firstIndex(where: { $0.uid == uid }) {
+                guard presets.count < 10 else {
+                    return Moto80Response(module: module, isSuccess: false, data: nil, errorCode: "CONFLICT", errorMessage: "preset count exceeded", errorField: "data.index")
+                }
+                let tomb = demoTombstones.remove(at: tIdx)
+                var index = presets.count
+                if let d = body["data"] as? [String: Any], let reqIdx = Moto80Protocol.intValue(d["index"]) {
+                    index = min(max(0, reqIdx), presets.count)
+                }
+                let restored = Moto80Preset(uid: uid, name: tomb.lastName, bladeGap: 235, feedingRpm: 50, grindRpm: 850, totalGrinds: 12, index: index)
+                presets.insert(restored, at: index)
+                for i in 0..<presets.count { presets[i].index = i }
+                demoDeletedSeq += 1
+                let d: [String: Any] = ["uid": restored.uid, "index": restored.index, "name": restored.name, "bladeGap": restored.bladeGap, "feedingRpm": restored.feedingRpm, "grindRpm": restored.grindRpm, "totalGrinds": restored.totalGrinds]
+                return Moto80Response(module: module, isSuccess: true, data: d, errorCode: nil, errorMessage: nil, errorField: nil)
+            } else if op == "get" {
                 let arr: [[String: Any]] = presets.map { p in
                     ["uid": p.uid, "index": p.index, "name": p.name, "bladeGap": p.bladeGap, "feedingRpm": p.feedingRpm, "grindRpm": p.grindRpm, "totalGrinds": p.totalGrinds]
                 }
@@ -951,8 +1053,10 @@ final class DirectGrinderManager: ObservableObject {
                 return Moto80Response(module: module, isSuccess: true, data: d, errorCode: nil, errorMessage: nil, errorField: nil)
             } else if op == "delete", let sel = body["selector"] as? [String: Any], let uid = sel["value"] as? String,
                       let idx = presets.firstIndex(where: { $0.uid == uid }) {
-                presets.remove(at: idx)
+                let removed = presets.remove(at: idx)
                 for i in 0..<presets.count { presets[i].index = i }
+                demoDeletedSeq += 1
+                demoTombstones.insert(Moto80Tombstone(uid: removed.uid, lastName: removed.name, deletedSeq: demoDeletedSeq, deletedUtcTime: Int(Date().timeIntervalSince1970), hasStatSlot: true), at: 0)
                 return Moto80Response(module: module, isSuccess: true, data: ["uid": uid], errorCode: nil, errorMessage: nil, errorField: nil)
             }
 

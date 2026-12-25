@@ -134,6 +134,35 @@ public struct Moto80Preset: Identifiable, Equatable {
     }
 }
 
+/// 磨豆机回收站（垃圾箱）中的已删除预设快照（官方 §10.6 tombstones）
+public struct Moto80Tombstone: Identifiable, Equatable {
+    public var uid: String
+    public var lastName: String
+    public var deletedSeq: Int
+    public var deletedUtcTime: Int
+    public var hasStatSlot: Bool
+
+    public var id: String { uid }
+
+    public init(uid: String, lastName: String, deletedSeq: Int, deletedUtcTime: Int = 0, hasStatSlot: Bool = true) {
+        self.uid = uid
+        self.lastName = lastName
+        self.deletedSeq = deletedSeq
+        self.deletedUtcTime = deletedUtcTime
+        self.hasStatSlot = hasStatSlot
+    }
+
+    public init?(dict: [String: Any]) {
+        guard let uid = dict["uid"] as? String, !uid.isEmpty else { return nil }
+        self.uid = uid
+        let rawName = (dict["lastName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.lastName = rawName.isEmpty ? "未命名预设" : rawName
+        self.deletedSeq = Moto80Protocol.intValue(dict["deletedSeq"]) ?? 0
+        self.deletedUtcTime = Moto80Protocol.intValue(dict["deletedUtcTime"]) ?? 0
+        self.hasStatSlot = Moto80Protocol.boolValue(dict["hasStatSlot"]) ?? true
+    }
+}
+
 public struct Moto80Section: Identifiable, Equatable {
     public var name: String
     public var lower: Int
@@ -182,6 +211,13 @@ public struct Moto80Response {
     public func sections() -> [Moto80Section]? {
         guard isSuccess, let arr = data as? [Any] else { return nil }
         return arr.compactMap { ($0 as? [String: Any]).flatMap { Moto80Section(dict: $0) } }
+    }
+
+    /// 解析垃圾箱列表；按 deletedSeq 降序排列（最近删除的排在最前）
+    public func tombstones() -> [Moto80Tombstone]? {
+        guard isSuccess, let arr = data as? [Any] else { return nil }
+        let list = arr.compactMap { ($0 as? [String: Any]).flatMap { Moto80Tombstone(dict: $0) } }
+        return list.sorted { $0.deletedSeq > $1.deletedSeq }
     }
 }
 
@@ -456,6 +492,10 @@ public enum Moto80Protocol {
         buildRequest("grindPreset", body: ["op": "get", "selector": ["type": "all"]])!
     }
 
+    public static func grindPresetGetTombstones() -> Data {
+        buildRequest("grindPreset", body: ["op": "get", "selector": ["type": "tombstones"]])!
+    }
+
     public static func grindSectionGet() -> Data {
         buildRequest("grindSection", body: ["op": "get", "selector": ["type": "all"]])!
     }
@@ -513,6 +553,20 @@ public enum Moto80Protocol {
     public static func grindPresetDelete(uid: String) -> Data? {
         guard isValidUID(uid) else { return nil }
         return buildRequest("grindPreset", body: ["op": "delete", "selector": ["type": "uid", "value": uid]])
+    }
+
+    /// 恢复已删除预设（官方 §10.7）。index 省略时恢复到当前列表末尾（由设备自动分配）。
+    public static func grindPresetRestore(uid: String, index: Int? = nil) -> Data? {
+        guard isValidUID(uid) else { return nil }
+        var body: [String: Any] = [
+            "op": "restore",
+            "selector": ["type": "uid", "value": uid]
+        ]
+        if let index = index {
+            guard (0...9).contains(index) else { return nil }
+            body["data"] = ["index": index]
+        }
+        return buildRequest("grindPreset", body: body)
     }
 
     // MARK: 官方 UID 生成（FNV-1a 64 双哈希 -> 32 位小写 hex）

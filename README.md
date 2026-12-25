@@ -2,9 +2,25 @@
 
 基于 [boolean93/openhoyi](https://github.com/boolean93/openhoyi)（GPL-2.0-only）默认 **STUDIO**（xBloom/Braun 风格）界面移植并适配温豆季 DATA-S 的 iOS App（SwiftUI，未签名 IPA）。
 
-## 当前版本 v0.3.5
+## 当前版本 v0.3.6
+- **DATA 首页主图重新精抠（解决白边与细杆断线）**：
+  - 原 `data_machine.png` 上游素材本身是已被粗抠过的低分辨率 webp，边缘残留大量不透明白像素形成白边/锯齿，左侧细金属热水杆被抠成断续虚线。
+  - 现换用同机位、同朝向（朝左 3/4，`DATA` 字样正向不镜像、宽高比 0.9378 不变）的 835px 高清未抠原图重新精细抠图：GrabCut + 支脚/平板/细金属双杆硬保护、内部反光与表盘高光完整保留；抗锯齿边缘全部替换为最近内侧实体像素颜色（零白污染）；输出 1127×1197 透明 RGBA。首页 hero 与连接弹窗自动共用新图，不改任何 STUDIO 布局。
+- **BOOKOO Motto80 磨豆机连接可靠性与体验自查改进**：
+  - **扫描不漏设备**：BLE 扫描开启 `AllowDuplicatesKey`（解决官方广播名 `BOOKOO MT80 xxxxxxxx` 较长、名字在 Scan Response 里晚一包到时首包无名被过滤后不再回调的问题）；在名称过滤前先缓存 `peripherals`；上层对候选列表做 1.5s / RSSI 变化 ≥4 的节流去抖，避免高频重复广播触发整页刷新。
+  - **写入分片对齐官方保守值 20 字节**：不再随手机协商的高 MTU 放宽到 128 字节，按官方参考客户端 `SAFE_WRITE_PACKET_LEN = 20`（ATT MTU 23 最安全值）分片发送，降低固件接收缓冲溢出/分片丢失风险。
+  - **5Hz 待机广播去抖省重绘**：`baseInfo`/`periodInfo`/`settings` 仅在数值真正变化时赋值更新，在线心跳 `lastSampleAt` 按 1s 节流更新——待机不再每秒 5 次重绘整页（降低约 80% 无效刷新），研磨运转中数值变化仍实时刷新，状态灯不会因心跳节流误判离线。
+  - **新增磨豆机预设「回收站」（官方 tombstones + restore 完整闭环）**：
+    - 预设卡右上角新增「回收站」按钮（实时显示待恢复条数），弹 STUDIO 极简回收站页：列出已删除预设名称、删除时间与是否保留统计、下拉/按钮刷新；点「恢复」即可恢复到当前列表末尾（官方规则自动重排 index）。
+    - 当前预设已满 10 个时禁用恢复按钮并给出橙色中文提示（对应设备端 `CONFLICT: preset count exceeded`）。
+    - 删除预设后自动刷新回收站并轻提示「可在回收站恢复」；删除确认文案同步更新。
+    - 离线演示磨豆机完整模拟回收站（预置 1 条已删除示例，删除写入回收站、恢复移除并放回列表重排）。
+    - Core `Motto80Protocol` 新增 `Moto80Tombstone`（`intValue`/`boolValue` 严格区分 NSNumber 0/1 与布尔）与 `grindPresetGetTombstones()` / `grindPresetRestore(uid:index:)`，新增 2 项单测（回收站请求构造与参数边界、响应解析降序与数值/布尔区分），Motto80 协议单测达 **16 项**。
+- 版本号同步 **0.3.6 (9)**；已内置的多 AI Key（DeepSeek / 豆包 / Kimi / 智谱 / 通义 / OpenAI / Claude / Gemini / 硅基流动 + 自定义接口，OpenAI 兼容与 Anthropic 原生双协议）与 v0.3.4 曲线卡片修复保持不变。
+
+## 历史版本 v0.3.5
 - **新增 BOOKOO Motto80 磨豆机蓝牙连接（官方开放 GATT 协议）**：
-  - 协议栈纯函数位于 Core `Motto80Protocol.swift`（`A5 01` 8 字节小端分片、2 秒重组超时、`appHello` 握手、同包 `baseInfo`/`periodInfo`/`response` 拆分、`geneSetting` / `grindPreset` / `grindSection` 请求构造、官方 FNV-1a 双哈希 32 位 UID），附 `Motto80ProtocolTests` 13 项官方测试向量单测。
+  - 协议栈纯函数位于 Core `Motto80Protocol.swift`（`A5 01` 8 字节小端分片、2 秒重组超时、`appHello` 握手、同包 `baseInfo`/`periodInfo`/`response` 拆分、`geneSetting` / `grindPreset` / `grindSection` 请求构造、官方 FNV-1a 双哈希 32 位 UID），附 `Motto80ProtocolTests` 协议单测（v0.3.6 起扩充至 16 项）。
   - `DirectGrinderManager` 独立 `CBCentralManager`，与咖啡机、BOOKOO/黑镜电子秤**同时共存**；按广播名 `BOOKOO MT80 …` 识别（官方 Custom Service UUID 不在广播包内），`withResponse` 严格串行分片写入、单在途请求按业务模块键关联（不按 sequence）、5s 握手超时、6s 请求超时与断线自动清理。
   - **实时遥测（5Hz）**：传感器实测刀盘间距 µm、研磨转速、下豆速度、刀仓湿度、累计研磨次数、运行状态（兼容新旧固件 `HighSpeedClean`/`HIGHSPEEDCLEAN` 等大小写）、当前预设档位、固件版本（`releaseVer` 自动格式化为 `x.y.z.bbbb` 并检查最低 `v1.2.19.0820`）。
   - **远程控制**：研磨转速 500–1500 RPM、下豆速度 10–65 RPM、切换 N 档 / 预设 0–9、自动停止/放杯检测/加速清粉开关、背光亮度、休眠时间。

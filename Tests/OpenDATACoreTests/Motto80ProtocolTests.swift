@@ -259,4 +259,62 @@ final class Moto80ProtocolTests: XCTestCase {
         XCTAssertNil(Moto80Protocol.geneSettingSet(["cupDetect": 0]))
         XCTAssertNotNil(Moto80Protocol.geneSettingSet(["cupDetect": true]))
     }
+
+    // 15. 回收站请求 JSON 构造与参数边界（官方 §10.6 / §10.7）
+    func testGrindPresetTombstoneRequests() throws {
+        let getData = Moto80Protocol.grindPresetGetTombstones()
+        let getObj = try JSONSerialization.jsonObject(with: getData) as! [String: Any]
+        let getBody = ((getObj["request"] as! [String: Any])["grindPreset"] as! [String: Any])
+        XCTAssertEqual(getBody["op"] as? String, "get")
+        XCTAssertEqual((getBody["selector"] as! [String: Any])["type"] as? String, "tombstones")
+
+        let uid = "3c8d5a9e1b7246f0a4d9c7e2b1f6358a"
+        let withIdx = try XCTUnwrap(Moto80Protocol.grindPresetRestore(uid: uid, index: 0))
+        let obj = try JSONSerialization.jsonObject(with: withIdx) as! [String: Any]
+        let body = ((obj["request"] as! [String: Any])["grindPreset"] as! [String: Any])
+        XCTAssertEqual(body["op"] as? String, "restore")
+        let sel = body["selector"] as! [String: Any]
+        XCTAssertEqual(sel["type"] as? String, "uid")
+        XCTAssertEqual(sel["value"] as? String, uid)
+        let dataDict = body["data"] as! [String: Any]
+        XCTAssertEqual(Moto80Protocol.intValue(dataDict["index"]), 0)
+        XCTAssertNil(Moto80Protocol.boolValue(dataDict["index"]))
+
+        // 省略 index 时不携带 data，由设备恢复到列表末尾
+        let noIdx = try XCTUnwrap(Moto80Protocol.grindPresetRestore(uid: uid))
+        let noObj = try JSONSerialization.jsonObject(with: noIdx) as! [String: Any]
+        let noBody = ((noObj["request"] as! [String: Any])["grindPreset"] as! [String: Any])
+        XCTAssertNil(noBody["data"])
+
+        // 非法 UID 或越界 index 拒绝构造
+        XCTAssertNil(Moto80Protocol.grindPresetRestore(uid: "short", index: 0))
+        XCTAssertNil(Moto80Protocol.grindPresetRestore(uid: uid, index: -1))
+        XCTAssertNil(Moto80Protocol.grindPresetRestore(uid: uid, index: 10))
+        XCTAssertNotNil(Moto80Protocol.grindPresetRestore(uid: uid, index: 9))
+    }
+
+    // 16. 回收站响应解析、排序与数值/布尔严格区分（deletedSeq 0/1 不被误判为 Bool）
+    func testTombstoneParsingAndOrdering() throws {
+        let arr: [Any] = [
+            ["uid": "000000000000000000000000000000b1", "lastName": "浅烘", "deletedSeq": NSNumber(value: 1), "deletedUtcTime": NSNumber(value: 1719830400), "hasStatSlot": NSNumber(value: true)] as [String: Any],
+            ["uid": "000000000000000000000000000000a0", "lastName": "意式", "deletedSeq": NSNumber(value: 0), "deletedUtcTime": 0, "hasStatSlot": NSNumber(value: false)] as [String: Any],
+            ["uid": "000000000000000000000000000000c5", "lastName": "深烘", "deletedSeq": NSNumber(value: 12)] as [String: Any],
+            ["lastName": "缺UID条目"] as [String: Any]
+        ]
+        let resp = Moto80Response(module: "grindPreset", isSuccess: true, data: arr, errorCode: nil, errorMessage: nil, errorField: nil)
+        let list = try XCTUnwrap(resp.tombstones())
+        XCTAssertEqual(list.count, 3)
+        // 按 deletedSeq 降序：12, 1, 0
+        XCTAssertEqual(list[0].deletedSeq, 12)
+        XCTAssertEqual(list[0].lastName, "深烘")
+        XCTAssertTrue(list[0].hasStatSlot)
+        XCTAssertEqual(list[1].deletedSeq, 1)
+        XCTAssertEqual(list[1].uid, "000000000000000000000000000000b1")
+        XCTAssertEqual(list[2].deletedSeq, 0)
+        XCTAssertEqual(list[2].deletedUtcTime, 0)
+        XCTAssertFalse(list[2].hasStatSlot)
+
+        let failResp = Moto80Response(module: "grindPreset", isSuccess: false, data: nil, errorCode: "INVALID_PARAM", errorMessage: nil, errorField: nil)
+        XCTAssertNil(failResp.tombstones())
+    }
 }

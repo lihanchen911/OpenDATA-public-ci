@@ -13,6 +13,7 @@ struct GrinderView: View {
     @State private var editingRPM = false
     @State private var editingFeeding = false
     @State private var showAddPreset = false
+    @State private var showRecycleBin = false
     @State private var presetToEdit: Moto80Preset?
     @State private var presetToDelete: Moto80Preset?
     @State private var lastUUIDString = ""
@@ -62,6 +63,10 @@ struct GrinderView: View {
             .navigationBarHidden(!pushedInNavigation)
             .navigationTitle(pushedInNavigation ? "磨豆机" : "")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $showRecycleBin) {
+                GrinderRecycleBinSheet()
+                    .environmentObject(grinder)
+            }
             .sheet(isPresented: $showAddPreset) {
                 GrinderPresetFormSheet(mode: .add) { name, gap, feeding, rpm in
                     Task {
@@ -91,7 +96,7 @@ struct GrinderView: View {
                 }
                 Button("取消", role: .cancel) { presetToDelete = nil }
             } message: {
-                Text("删除后磨豆机会自动重排后续预设编号；仅移入机器回收站，不提供从回收站恢复入口时请谨慎操作。")
+                Text("删除后磨豆机会自动重排后续预设编号；误删可点预设卡右上角「回收站」恢复到列表末尾。")
             }
             .onAppear {
                 lastUUIDString = grinder.lastConnectedUUIDString
@@ -622,6 +627,19 @@ struct GrinderView: View {
                 Spacer(minLength: 0)
                 if isLive {
                     Button {
+                        showRecycleBin = true
+                    } label: {
+                        Text(grinder.tombstones.isEmpty ? "回收站" : "回收站 \(grinder.tombstones.count)")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Theme.studioInk(scheme))
+                            .padding(.horizontal, 11).frame(height: 30)
+                            .background(Theme.actionIdleBg(scheme))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(grinder.busyAction != nil)
+
+                    Button {
                         showAddPreset = true
                     } label: {
                         Text("新增")
@@ -903,6 +921,89 @@ private struct GrinderPresetFormSheet: View {
                     .disabled(cleanName.isEmpty)
                     .bold()
                 }
+            }
+        }
+    }
+}
+
+
+/// 磨豆机回收站（官方 tombstones + restore）：恢复误删预设到列表末尾
+private struct GrinderRecycleBinSheet: View {
+    @EnvironmentObject private var grinder: DirectGrinderManager
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    if grinder.isRecycleBinLoading && grinder.tombstones.isEmpty {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在读取磨豆机回收站…").foregroundColor(.secondary)
+                        }
+                    } else if grinder.tombstones.isEmpty {
+                        Text("回收站暂无已删除的预设")
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(grinder.tombstones) { t in
+                            HStack(spacing: 12) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(t.lastName)
+                                        .font(.body.weight(.medium))
+                                        .lineLimit(1)
+                                    HStack(spacing: 8) {
+                                        if t.deletedUtcTime > 0 {
+                                            Text("删除于 \(Self.timeFormatter.string(from: Date(timeIntervalSince1970: TimeInterval(t.deletedUtcTime))))")
+                                        }
+                                        Text(t.hasStatSlot ? "保留原统计" : "统计槽已释放")
+                                    }
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                                Button(grinder.busyAction == "恢复预设" ? "恢复中…" : "恢复") {
+                                    Task { try? await grinder.restorePreset(t) }
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(grinder.presets.count >= 10 || grinder.busyAction != nil)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                } footer: {
+                    if grinder.presets.count >= 10 {
+                        Text("当前磨豆机预设已满 \(grinder.presets.count)/10：请先删除一个不需要的预设腾出位置，再回到回收站恢复。")
+                            .foregroundColor(.orange)
+                    } else {
+                        Text("磨豆机回收站保留已删除的预设。恢复后会放回当前列表末尾并沿用原研磨统计；下拉可刷新列表。")
+                    }
+                }
+            }
+            .navigationTitle("回收站")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("关闭") { dismiss() }
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("刷新") {
+                        Task { await grinder.refreshTombstones(silent: false) }
+                    }
+                    .disabled(grinder.isRecycleBinLoading)
+                }
+            }
+            .refreshable {
+                await grinder.refreshTombstones(silent: false)
+            }
+            .onAppear {
+                Task { await grinder.refreshTombstones(silent: false) }
             }
         }
     }
