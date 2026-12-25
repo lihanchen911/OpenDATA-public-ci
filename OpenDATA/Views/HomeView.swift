@@ -172,7 +172,7 @@ struct HomeView: View {
         // Original non-compact hero fills measuredHeight (capped at 380); compact hero keeps Hero filled too so machine illustration is bold.
         let heroH = min(rowH, 380) * 0.99
         let imageGap = b.imageGap
-        let cardGap = compact ? 8 : 12
+        let cardGap: CGFloat = compact ? 8 : 12
 
         return AnyView(
             VStack(spacing: 0) {
