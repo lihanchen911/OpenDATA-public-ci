@@ -218,112 +218,9 @@ struct ProfileEditorView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("曲线设定").font(.headline)
-                        Spacer()
-                        Button { model.toggleFavorite(draft.id) } label: {
-                            Image(systemName: model.isFavorite(draft.id) ? "star.fill" : "star")
-                                .foregroundStyle(.orange)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    TextField("曲线名称", text: $draft.name)
-                        .font(.title3.bold()).textFieldStyle(.roundedBorder)
-                    HStack {
-                        Text("标签").font(.caption).foregroundStyle(.secondary)
-                        TextField("如：浅烘水洗", text: $draft.roastTag).textFieldStyle(.roundedBorder).font(.subheadline)
-                    }
-                    Stepper("目标水温：\(draft.brewTempC)°C", value: $draft.brewTempC, in: 85...98)
-                    Picker("目标方式", selection: $draft.finishKind) {
-                        Text("按液重 g").tag(FinishKind.weight)
-                        Text("按泵水量 mL").tag(FinishKind.volume)
-                    }
-                    .pickerStyle(.segmented)
-                    if draft.finishKind == .weight {
-                        Stepper("目标液重：\(Int(draft.finishValue)) g", value: $draft.finishValue, in: 10...120, step: 1)
-                    } else {
-                        Stepper("目标水量：\(Int(draft.finishValue)) mL", value: $draft.finishValue, in: 30...250, step: 5)
-                    }
-                    Toggle("自动联动下一条（auto_link）", isOn: $draft.autoLink).font(.subheadline)
-
-                    CurveChartView(profile: draft, samples: [], showTargets: true, showWeight: draft.finishKind == .weight, height: 145)
-                    if !errors.isEmpty {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ForEach(errors, id: \.self) { Text("• " + $0).font(.caption).foregroundStyle(.red) }
-                        }
-                    }
-                    TextField("配方思路备注", text: $draft.notes, axis: .vertical).font(.caption).textFieldStyle(.roundedBorder)
-                }
-                .cardStyle()
-
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("原生阶段（\(draft.stages.count)/12）").font(.headline)
-                        Spacer()
-                        Text("压力 / 流量互斥").font(.caption2).foregroundStyle(.secondary)
-                    }
-
-                    ForEach(draft.stages.indices, id: \.self) { i in
-                        stageEditor(i)
-                    }
-
-                    Button {
-                        guard draft.stages.count < 12 else { return }
-                        draft.stages.append(BrewStage(label: "新阶段", duration: 10, priority: .pressure, pressure: 7.0, flow: 0, waitAfter: 0))
-                        draft.stages[draft.stages.count - 1].waitAfter = 0
-                    } label: {
-                        Label("添加阶段", systemImage: "plus").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(draft.stages.count >= 12)
-                }
-                .cardStyle()
-
-                VStack(spacing: 10) {
-                    Button {
-                        persistDraft(select: true)
-                        dismissIfSheet()
-                    } label: {
-                        Label(isUserOwned ? "保存修改" : "另存为我的曲线", systemImage: "square.and.arrow.down.fill")
-                            .frame(maxWidth: .infinity).padding(.vertical, 5)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Theme.accent(model.settings.accentName))
-                    .disabled(!errors.isEmpty || draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
-
-                    HStack(spacing: 8) {
-                        Button {
-                            model.runAsyncAction("下发曲线") {
-                                _ = try await self.model.machine.uploadProfile(draft)
-                            }
-                        } label: { Text("仅下发工作槽").font(.subheadline).frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered)
-                        .disabled(!errors.isEmpty || !machine.isReady)
-
-                        Button {
-                            showStartConfirm = true
-                        } label: { Text("下发并萃取").font(.subheadline.bold()).frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(!errors.isEmpty || !machine.isReady)
-                    }
-
-                    Button {
-                        showBindConfirm = true
-                    } label: {
-                        Label("绑定到机身一键萃取槽", systemImage: "button.programmable").font(.caption).frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(!errors.isEmpty || !machine.isReady || machine.isMockMode)
-
-                    HStack {
-                        Button("点我生成分享文件") { exportItem = EditorExportItem(url: model.profileFileURL(draft)!) }
-                            .font(.caption)
-                            .disabled(draft.stages.isEmpty)
-                    }
-                    Text(machine.lastUploadSummary).font(.caption2).foregroundStyle(.secondary)
-                }
-                .cardStyle()
+                basicSettingsCard
+                stagesCard
+                actionsCard
             }
             .padding(14)
         }
@@ -348,44 +245,111 @@ struct ProfileEditorView: View {
         .sheet(item: $exportItem) { item in ActivityShareView(items: [item.url]) }
     }
 
-    private func stageEditor(_ i: Int) -> some View {
-        let isLast = i == draft.stages.count - 1
-        return VStack(alignment: .leading, spacing: 8) {
+    private var basicSettingsCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                TextField("阶段名", text: $draft.stages[i].label).font(.subheadline.bold()).textFieldStyle(.roundedBorder)
-                Button(role: .destructive) {
-                    if draft.stages.count > 1 { draft.stages.remove(at: i) }
-                } label: { Image(systemName: "trash").font(.caption) }
-                    .buttonStyle(.borderless)
-                    .disabled(draft.stages.count <= 1)
+                Text("曲线设定").font(.headline)
+                Spacer()
+                Button { model.toggleFavorite(draft.id) } label: {
+                    Image(systemName: model.isFavorite(draft.id) ? "star.fill" : "star").foregroundStyle(.orange)
+                }
+                .buttonStyle(.plain)
             }
-            Picker("控制优先", selection: $draft.stages[i].priority) {
-                Text("压力优先").tag(StagePriority.pressure)
-                Text("流量优先").tag(StagePriority.flow)
+            TextField("曲线名称", text: $draft.name).font(.title3.bold()).textFieldStyle(.roundedBorder)
+            HStack {
+                Text("标签").font(.caption).foregroundStyle(.secondary)
+                TextField("如：浅烘水洗", text: $draft.roastTag).textFieldStyle(.roundedBorder).font(.subheadline)
+            }
+            Stepper("目标水温：\(draft.brewTempC)°C", value: $draft.brewTempC, in: 85...98)
+            Picker("目标方式", selection: $draft.finishKind) {
+                Text("按液重 g").tag(FinishKind.weight)
+                Text("按泵水量 mL").tag(FinishKind.volume)
             }
             .pickerStyle(.segmented)
-
-            Stepper("运行 \(draft.stages[i].duration) 秒", value: $draft.stages[i].duration, in: 1...120, step: 1)
-            if draft.stages[i].priority == .pressure {
-                VStack(alignment: .leading) {
-                    Text("压力 \(String(format: "%.1f", draft.stages[i].pressure)) bar").font(.caption)
-                    Slider(value: $draft.stages[i].pressure, in: 0...12, step: 0.1).tint(Theme.pressureBlue)
-                }
+            if draft.finishKind == .weight {
+                Stepper("目标液重：\(Int(draft.finishValue)) g", value: $draft.finishValue, in: 10...120, step: 1)
             } else {
-                VStack(alignment: .leading) {
-                    Text("流量 \(String(format: "%.1f", draft.stages[i].flow)) ml/s").font(.caption)
-                    Slider(value: $draft.stages[i].flow, in: 0...8, step: 0.1).tint(Theme.flowTeal)
-                }
+                Stepper("目标水量：\(Int(draft.finishValue)) mL", value: $draft.finishValue, in: 30...250, step: 5)
             }
-            if isLast {
-                Text("最后一段浸泡等待固定写为 0").font(.caption2).foregroundStyle(.secondary)
-            } else {
-                Stepper("后接浸泡等待 \(draft.stages[i].waitAfter) 秒", value: $draft.stages[i].waitAfter, in: 0...60, step: 1).font(.caption)
-            }
+            Toggle("自动联动下一条（auto_link）", isOn: $draft.autoLink).font(.subheadline)
+            CurveChartView(profile: draft, samples: [], showTargets: true, showWeight: draft.finishKind == .weight, height: 145)
+            ForEach(errors, id: \.self) { Text("• " + $0).font(.caption).foregroundStyle(.red) }
+            TextField("配方思路备注", text: $draft.notes, axis: .vertical).font(.caption).textFieldStyle(.roundedBorder)
         }
-        .padding(10)
-        .background(Color.primary.opacity(0.035))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .cardStyle()
+    }
+
+    private var stagesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("原生阶段（\(draft.stages.count)/12）").font(.headline)
+                Spacer()
+                Text("压力 / 流量互斥").font(.caption2).foregroundStyle(.secondary)
+            }
+            ForEach(draft.stages.indices, id: \.self) { i in
+                stageEditor(i)
+            }
+            Button {
+                guard draft.stages.count < 12 else { return }
+                draft.stages.append(BrewStage(label: "新阶段", duration: 10, priority: .pressure, pressure: 7.0, flow: 0, waitAfter: 0))
+                draft.stages[draft.stages.count - 1].waitAfter = 0
+            } label: {
+                Label("添加阶段", systemImage: "plus").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(draft.stages.count >= 12)
+        }
+        .cardStyle()
+    }
+
+    private var actionsCard: some View {
+        VStack(spacing: 10) {
+            Button {
+                persistDraft(select: true)
+                dismiss()
+            } label: {
+                Label(isUserOwned ? "保存修改" : "另存为我的曲线", systemImage: "square.and.arrow.down.fill")
+                    .frame(maxWidth: .infinity).padding(.vertical, 5)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Theme.accent(model.settings.accentName))
+            .disabled(!errors.isEmpty || draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            HStack(spacing: 8) {
+                Button {
+                    model.runAsyncAction("下发曲线") { _ = try await self.machine.uploadProfile(draft) }
+                } label: { Text("仅下发工作槽").font(.subheadline).frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered)
+                .disabled(!errors.isEmpty || !machine.isReady)
+
+                Button { showStartConfirm = true } label: {
+                    Text("下发并萃取").font(.subheadline.bold()).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!errors.isEmpty || !machine.isReady)
+            }
+
+            Button { showBindConfirm = true } label: {
+                Label("绑定到机身一键萃取槽", systemImage: "button.programmable").font(.caption).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!errors.isEmpty || !machine.isReady || machine.isMockMode)
+
+            Button("生成 JSON 分享文件") {
+                if let u = model.profileFileURL(draft) { exportItem = EditorExportItem(url: u) }
+            }
+            .font(.caption)
+            .disabled(draft.stages.isEmpty)
+
+            Text(machine.lastUploadSummary).font(.caption2).foregroundStyle(.secondary)
+        }
+        .cardStyle()
+    }
+
+    private func stageEditor(_ i: Int) -> some View {
+        StageEditorCard(stage: $draft.stages[i], isLast: i == draft.stages.count - 1, canDelete: draft.stages.count > 1) {
+            if draft.stages.count > 1 { draft.stages.remove(at: i) }
+        }
     }
 
     private func persistDraft(select: Bool) {
@@ -399,5 +363,48 @@ struct ProfileEditorView: View {
 
     private func dismissIfSheet() {
         if isUserOwned { dismiss() }
+    }
+}
+
+private struct StageEditorCard: View {
+    @Binding var stage: BrewStage
+    var isLast: Bool
+    var canDelete: Bool
+    var onDelete: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                TextField("阶段名", text: $stage.label).font(.subheadline.bold()).textFieldStyle(.roundedBorder)
+                Button(role: .destructive, action: onDelete) { Image(systemName: "trash").font(.caption) }
+                    .buttonStyle(.borderless)
+                    .disabled(!canDelete)
+            }
+            Picker("控制优先", selection: $stage.priority) {
+                Text("压力优先").tag(StagePriority.pressure)
+                Text("流量优先").tag(StagePriority.flow)
+            }
+            .pickerStyle(.segmented)
+            Stepper("运行 \(stage.duration) 秒", value: $stage.duration, in: 1...120, step: 1)
+            if stage.priority == .pressure {
+                VStack(alignment: .leading) {
+                    Text("压力 \(String(format: "%.1f", stage.pressure)) bar").font(.caption)
+                    Slider(value: $stage.pressure, in: 0...12, step: 0.1).tint(Theme.pressureBlue)
+                }
+            } else {
+                VStack(alignment: .leading) {
+                    Text("流量 \(String(format: "%.1f", stage.flow)) ml/s").font(.caption)
+                    Slider(value: $stage.flow, in: 0...8, step: 0.1).tint(Theme.flowTeal)
+                }
+            }
+            if isLast {
+                Text("最后一段浸泡等待固定写为 0").font(.caption2).foregroundStyle(.secondary)
+            } else {
+                Stepper("后接浸泡等待 \(stage.waitAfter) 秒", value: $stage.waitAfter, in: 0...60, step: 1).font(.caption)
+            }
+        }
+        .padding(10)
+        .background(Color.primary.opacity(0.035))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }

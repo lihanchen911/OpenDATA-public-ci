@@ -1,3 +1,4 @@
+import OpenDATACore
 import Foundation
 import Network
 import Darwin
@@ -166,6 +167,7 @@ final class LocalMCPServer: ObservableObject {
 
     private func processRequest(method: String, path: String, headers: [String: String], body: Data,
                                 connection: NWConnection, id: UUID) {
+        let conn = connection
         requestsServed += 1
         lastClientSummary = "\(method) \(path) · \(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium))"
 

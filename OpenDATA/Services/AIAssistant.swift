@@ -79,9 +79,10 @@ final class AIAssistant: ObservableObject {
                 guard let app else { return "{\"error\":\"App 已释放\"}" }
                 await MainActor.run { self?.statusNote = "AI 正在调用工具：\(name)" }
                 let output = await app.executeTool(name: name, argumentsJSON: rawArgs)
-                let pretty = toolLabel(name, argsJSON: rawArgs)
+                let pretty = self?.toolLabel(name, argsJSON: rawArgs) ?? name
                 await MainActor.run {
-                    if !toolEvents.contains(pretty) { toolEvents.append(pretty) }
+                    guard let self else { return }
+                    if !self.toolEvents.contains(pretty) { self.toolEvents.append(pretty) }
                 }
                 return output
             }

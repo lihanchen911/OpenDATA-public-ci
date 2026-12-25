@@ -1,4 +1,5 @@
 import SwiftUI
+import OpenDATACore
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel

@@ -1,4 +1,5 @@
 import SwiftUI
+import OpenDATACore
 
 @main
 struct OpenDATAApp: App {

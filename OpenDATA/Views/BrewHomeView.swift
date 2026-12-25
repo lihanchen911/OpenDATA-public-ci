@@ -236,7 +236,8 @@ struct BrewHomeView: View {
     }
 
     private var quickRecipeSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let accent = Theme.accent(model.settings.accentName)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("快速选择曲线").font(.headline)
                 Spacer()
@@ -244,30 +245,9 @@ struct BrewHomeView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(model.allProfiles.prefix(8)) { p in
-                        Button {
-                            model.selectedProfileID = p.id
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(p.roastTag).font(.caption2).foregroundStyle(.secondary)
-                                    Spacer()
-                                    if model.selectedProfileID == p.id {
-                                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent(model.settings.accentName))
-                                    }
-                                }
-                                Text(p.name).font(.subheadline.bold()).lineLimit(1)
-                                CurveChartView(profile: p, samples: [], showWeight: false, compact: true, height: 55)
-                                Text("\(p.brewTempC)°C · \(Int(p.finishValue))\(p.finishKind == .weight ? "g" : "mL")")
-                                    .font(.caption2).foregroundStyle(.secondary)
-                            }
-                            .padding(11)
-                            .frame(width: 178)
-                            .background(Theme.cardBackground)
-                            .overlay(RoundedRectangle(cornerRadius: 18).stroke(model.selectedProfileID == p.id ? Theme.accent(model.settings.accentName) : Color.clear, lineWidth: 2))
-                            .clipShape(RoundedRectangle(cornerRadius: 18))
-                        }
-                        .buttonStyle(.plain)
+                    ForEach(Array(model.allProfiles.prefix(8))) { p in
+                        QuickRecipeCard(profile: p, selected: model.selectedProfileID == p.id, accent: accent)
+                            .onTapGesture { model.selectedProfileID = p.id }
                     }
                 }
             }
@@ -426,5 +406,30 @@ struct ManualControlSheet: View {
             }
         }
         .cardStyle()
+    }
+}
+
+private struct QuickRecipeCard: View {
+    var profile: BrewProfile
+    var selected: Bool
+    var accent: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(profile.roastTag).font(.caption2).foregroundStyle(.secondary)
+                Spacer()
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(accent) }
+            }
+            Text(profile.name).font(.subheadline.bold()).lineLimit(1)
+            CurveChartView(profile: profile, samples: [], showWeight: false, compact: true, height: 55)
+            Text("\(profile.brewTempC)°C · \(Int(profile.finishValue))\(profile.finishKind == .weight ? "g" : "mL")")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .padding(11)
+        .frame(width: 178)
+        .background(Theme.cardBackground)
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(selected ? accent : Color.clear, lineWidth: 2))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 }
