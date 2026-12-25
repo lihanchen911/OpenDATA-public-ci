@@ -54,7 +54,11 @@ struct CurvesView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
                         TextField("搜索曲线名称、烘焙度、风味…", text: $searchText).font(.subheadline)
-                        if !searchText.isEmpty { Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted) } }.buttonStyle(.plain)
+                        if !searchText.isEmpty {
+                            Button(action: { searchText = "" }, label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.muted)
+                            }).buttonStyle(.plain)
+                        }
                     }
                     .padding(10).background(Theme.surface(for: scheme)).clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.borderColor(for: scheme), lineWidth: 1))
@@ -459,7 +463,7 @@ struct ProfileEditorView: View {
                     .cardStyle()
                 }
 
-                Button(action: saveTapped) label: {
+                Button(action: saveTapped) {
                     Text("保存到曲线库").font(.headline.bold()).foregroundStyle(.white)
                         .frame(maxWidth: .infinity).padding(.vertical, 14).background(accent.accent).clipShape(RoundedRectangle(cornerRadius: 14))
                 }.buttonStyle(.plain)
