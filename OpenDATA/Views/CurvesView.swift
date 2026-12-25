@@ -30,7 +30,7 @@ private enum StudioCurveSort: String, CaseIterable {
     case usage = "使用次数"
 }
 
-private func curveCoverStyle(_ p: BrewProfile, model: AppModel) -> (Color, String) {
+@MainActor private func curveCoverStyle(_ p: BrewProfile, model: AppModel) -> (Color, String) {
     let hasFlow = p.stages.contains(where: { $0.priority == .flow })
     if hasFlow { return (Theme.morandiSageGreen, "FLOW") }
     let isCustom = model.userProfiles.contains(where: { $0.id == p.id }) && !BrewProfile.presets.contains(where: { $0.id == p.id })
@@ -54,7 +54,7 @@ private func curveCategoryLabel(_ p: BrewProfile) -> String {
 }
 
 private func estimatedStageWaters(_ p: BrewProfile) -> [Double] {
-    let durations = p.stages.map { max(0.1, $0.duration) }
+    let durations = p.stages.map { Double(max(1, $0.duration)) }
     let sumD = durations.reduce(0, +)
     // For weight-ending profiles estimate target beverage mass ~= brew water passing through puck (~0.9 coefficient not assumed; use nominal target volume).
     let totalMl = p.finishKind == .volume ? p.finishValue : max(30, p.finishValue * 1.15)

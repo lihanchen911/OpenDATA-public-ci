@@ -319,7 +319,7 @@ struct TodayBeanMenuSheet: View {
                     if let b = model.preparedBean {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(b.name).font(.headline).foregroundColor(Theme.studioInk(scheme))
-                            Text("\(b.roaster.isEmpty ? "豆仓" : b.roaster) · \(b.roastLevel.label) · 余 \(Int(b.remainingGrams))g")
+                            Text("\(b.roaster.isEmpty ? "豆仓" : b.roaster) · \(b.roastLevel) · 余 \(Int(b.remainingGrams))g")
                                 .font(.caption).foregroundColor(Theme.studioMuted(scheme))
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -370,73 +370,87 @@ struct StudioStageStepperView: View {
         }
     }
 
+    struct PillarDot {
+        let cx: CGFloat
+        let cy: CGFloat
+        let radius: CGFloat
+        let alpha: Double
+    }
+
+    private func computeDots(canvasW: CGFloat, canvasH: CGFloat, shimmer: CGFloat, dark: Bool) -> [PillarDot] {
+        let p0: CGFloat = 3.6
+        let cols = max(1, colsPerPillar)
+        let sw0 = CGFloat(cols) * p0
+        let sg0 = gapUnits * p0
+        let totalW = CGFloat(stageCount) * sw0 + CGFloat(stageCount - 1) * sg0
+        let availW = max(1, canvasW)
+        let scale = min(1.0, availW / max(1, totalW))
+        let p = p0 * scale
+        let sw = CGFloat(cols) * p
+        let sg = gapUnits * p
+        let y0 = max(0, (canvasH - 7 * p) / 2)
+        let dimAlpha: Double = 32.0 / 255.0
+        let dimR = p * 0.31
+        let litR = p * (dark ? 0.415 : 0.435)
+        let rawFill: CGFloat = phase == .idle ? 0 : (phase == .completed ? 1 : CGFloat(min(max(progress, 0), 1)))
+        let completedBefore = phase == .completed ? stageCount : (phase == .idle ? 0 : min(max(activeIndex, 0), stageCount))
+        let activeFillRows = max(0.65, rawFill * 7)
+        var out: [PillarDot] = []
+        out.reserveCapacity(stageCount * 7 * cols)
+        for s in 0..<max(0, stageCount) {
+            let sx = CGFloat(s) * (sw + sg)
+            let isCompleted = phase == .completed || (phase == .running && s < completedBefore)
+            let isActive = phase == .running && s == activeIndex
+            for row in 0..<7 {
+                let cy = y0 + CGFloat(row) * p + p * 0.5
+                let fromBottom = CGFloat(6 - row)
+                for col in 0..<cols {
+                    let cx = sx + CGFloat(col) * p + p * 0.5
+                    var alpha = dimAlpha
+                    var radius = dimR
+                    if isCompleted {
+                        alpha = dark ? 0.933 : 0.91
+                        radius = litR
+                    } else if isActive {
+                        let rowFill = min(max(activeFillRows - fromBottom, 0), 1)
+                        let colWave = 0.5 + 0.5 * CGFloat(sin(Double(shimmer) * 2 * Double.pi - Double(col) * 0.9 + Double(fromBottom) * 0.35))
+                        let energy: CGFloat
+                        if rowFill >= 1 {
+                            energy = 1
+                        } else if rowFill > 0 {
+                            energy = min(max(rowFill * 0.72 + colWave * 0.35, 0.18), 1)
+                        } else if fromBottom < activeFillRows + 1.0 {
+                            energy = min(0.16 + colWave * 0.22, 1)
+                        } else {
+                            energy = 0
+                        }
+                        alpha = min(max(dimAlpha + (1 - dimAlpha) * Double(energy), dimAlpha), 1)
+                        radius = dimR + (litR - dimR) * energy
+                    }
+                    out.append(PillarDot(cx: cx, cy: cy, radius: radius, alpha: alpha))
+                }
+            }
+        }
+        return out
+    }
+
     var body: some View {
         let pitch: CGFloat = 3.6
-        let totalCols = CGFloat(stageCount * colsPerPillar) + CGFloat(stageCount - 1) * gapUnits
+        let cols = max(1, colsPerPillar)
+        let totalCols = CGFloat(stageCount * cols) + CGFloat(max(0, stageCount - 1)) * gapUnits
         let naturalW = totalCols * pitch + pitch * 0.4
         let naturalH = 7 * pitch + pitch * 0.35
-        let screenW = UIScreen.main.bounds.width
-        let cappedW = min(naturalW, screenW * maxWidthFraction)
+        let cappedW = min(naturalW, UIScreen.main.bounds.width * maxWidthFraction)
         let dark = scheme == .dark
         let dotColor = dark ? Color.white : Color.black
 
         TimelineView(.periodic(from: .now, by: 0.07)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            let shimmer = CGFloat((t.truncatingRemainder(dividingBy: 1.4)) / 1.4)
             Canvas { ctx, size in
-                let p0 = pitch
-                let cols = colsPerPillar
-                let sw0 = CGFloat(cols) * p0
-                let sg0 = gapUnits * p0
-                let totalW = CGFloat(stageCount) * sw0 + CGFloat(stageCount - 1) * sg0
-                let availW = max(1, size.width)
-                let scale = min(1.0, availW / max(1, totalW))
-                let p = p0 * scale
-                let sw = CGFloat(cols) * p
-                let sg = gapUnits * p
-                let y0 = max(0, (size.height - 7 * p) / 2)
-                let dimAlpha: Double = 32.0 / 255.0
-                let dimR = p * 0.31
-                let litR = p * (dark ? 0.415 : 0.435)
-
-                let rawFill: CGFloat = phase == .idle ? 0 : (phase == .completed ? 1 : CGFloat(min(max(progress, 0), 1)))
-                let completedBefore = phase == .completed ? stageCount : (phase == .idle ? 0 : min(max(activeIndex, 0), stageCount))
-                let activeFillRows = max(0.65, rawFill * 7)
-
-                for s in 0..<stageCount {
-                    let sx = CGFloat(s) * (sw + sg)
-                    let isCompleted = phase == .completed || (phase == .running && s < completedBefore)
-                    let isActive = phase == .running && s == activeIndex
-                    for row in 0..<7 {
-                        let cy = y0 + CGFloat(row) * p + p * 0.5
-                        let fromBottom = CGFloat(6 - row)
-                        for col in 0..<cols {
-                            let cx = sx + CGFloat(col) * p + p * 0.5
-                            var alpha: Double = dimAlpha
-                            var radius = dimR
-                            if isCompleted {
-                                alpha = dark ? 238.0 / 255.0 : 232.0 / 255.0
-                                radius = litR
-                            } else if isActive {
-                                let rowFill = min(max(activeFillRows - fromBottom, 0), 1)
-                                let colWave = 0.5 + 0.5 * CGFloat(sin(Double(shimmer) * 2 * Double.pi - Double(col) * 0.9 + Double(fromBottom) * 0.35))
-                                let energy: CGFloat
-                                if rowFill >= 1 {
-                                    energy = 1
-                                } else if rowFill > 0 {
-                                    energy = min(max(rowFill * 0.72 + colWave * 0.35, 0.18), 1)
-                                } else if fromBottom < activeFillRows + 1.0 {
-                                    energy = min(0.16 + colWave * 0.22, 1)
-                                } else {
-                                    energy = 0
-                                }
-                                alpha = min(max(Double(dimAlpha) + Double(1 - dimAlpha) * Double(energy), dimAlpha), 1)
-                                radius = dimR + (litR - dimR) * energy
-                            }
-                            let rect = CGRect(x: cx - radius, y: cy - radius, width: 2 * radius, height: 2 * radius)
-                            ctx.fill(Path(ellipseIn: rect), with: .color(dotColor.opacity(alpha)))
-                        }
-                    }
+                let shimmer = CGFloat(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4)) / 1.4
+                let dots = computeDots(canvasW: size.width, canvasH: size.height, shimmer: shimmer, dark: dark)
+                for d in dots {
+                    let rect = CGRect(x: d.cx - d.radius, y: d.cy - d.radius, width: 2 * d.radius, height: 2 * d.radius)
+                    ctx.fill(Path(ellipseIn: rect), with: .color(dotColor.opacity(d.alpha)))
                 }
             }
         }

@@ -29,6 +29,18 @@ enum OHThemeKey: String, CaseIterable {
     }
 
     var selectedBg: Color { Color(hex: 0xE6E6E2) }
+
+    var title: String {
+        switch self {
+        case .classic: return "Studio 黑白"
+        case .seaSalt: return "海盐蓝"
+        case .coffee: return "咖啡棕"
+        case .graphite: return "石墨灰"
+        }
+    }
+
+    var dialArc: Color { accent }
+    var switchOn: Color { accent }
 }
 
 extension Color {
@@ -146,5 +158,25 @@ extension View {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .stroke(Theme.studioBorder(scheme), lineWidth: 1)
             )
+    }
+}
+
+
+struct OHCompactSwitch: View {
+    var isOn: Bool
+    var onTint: Color
+    var width: CGFloat = 34
+    var height: CGFloat = 20
+    var onTap: () -> Void = {}
+
+    var body: some View {
+        Button(action: onTap) {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule().fill(isOn ? onTint : Color(hex: 0xD4D4D0))
+                Circle().fill(Color.white).padding(2)
+            }
+            .frame(width: width, height: height)
+        }
+        .buttonStyle(.plain)
     }
 }

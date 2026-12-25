@@ -280,11 +280,11 @@ struct ExtractionRunningView: View {
         guard !profile.stages.isEmpty else { return (-1, 0) }
         var cursor: Double = 0
         for (idx, st) in profile.stages.enumerated() {
-            let d = max(0.5, st.duration)
+            let d = Double(max(1, st.duration))
             if elapsed < cursor + d {
                 return (idx, (elapsed - cursor) / d)
             }
-            cursor += d + st.waitAfter
+            cursor += d + Double(st.waitAfter)
         }
         return (profile.stages.count - 1, 1.0)
     }
@@ -361,6 +361,7 @@ struct ExtractionRunningView: View {
                     samples: model.liveCurveSamples,
                     showTargets: true,
                     showWeight: true,
+                    showFlow: true,
                     compact: false,
                     height: 240,
                     overlayProfile: profile
