@@ -1,0 +1,7 @@
+build/
+.build/
+Packages/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+OpenDATA.xcodeproj/
