@@ -7,6 +7,7 @@ struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var machine: MachineManager
     @EnvironmentObject private var scale: DirectScaleManager
+    @EnvironmentObject private var grinder: DirectGrinderManager
     @EnvironmentObject private var mcp: LocalMCPServer
 
     @State private var apiKeyInput = ""
@@ -40,7 +41,8 @@ struct SettingsView: View {
                         }
                     }.padding(.vertical, 6)
                     Toggle("底部导航显示「豆子」", isOn: $model.settings.showBeansInNav)
-                    Toggle("底部导航显示「秤」", isOn: $model.settings.showScaleInNav)
+                    Toggle("导航显示「秤」", isOn: $model.settings.showScaleInNav)
+                    Toggle("导航显示「磨豆机」", isOn: $model.settings.showGrinderInNav)
                 } header: {
                     Label("外观与导航", systemImage: "paintpalette").font(.subheadline.bold())
                 }
@@ -77,7 +79,7 @@ struct SettingsView: View {
                         get: { scaleBridgeOn },
                         set: { v in scaleBridgeOn = v; model.runAsyncAction("桥接开关") { try await machine.setScaleBridgeEnabled(v) } }
                     ))
-                    Toggle("机身桥接磨豆机", isOn: Binding(
+                    Toggle("机身桥接磨豆机（仅 BGM_/Milo）", isOn: Binding(
                         get: { grinderBridgeOn },
                         set: { v in grinderBridgeOn = v; model.runAsyncAction("桥接开关") { try await machine.setGrinderBridgeEnabled(v) } }
                     ))
@@ -90,6 +92,49 @@ struct SettingsView: View {
                     }
                 } header: {
                     Label("咖啡机与安全保护", systemImage: "slider.horizontal.3").font(.subheadline.bold())
+                }
+
+                Section {
+                    HStack {
+                        Text("Motto80 磨豆机").font(.subheadline)
+                        Spacer()
+                        Text(grinder.isDemoMode ? "演示中" : (grinder.isConnected ? "已连接" : "未连接"))
+                            .font(.caption)
+                            .foregroundStyle(grinder.isConnected || grinder.isDemoMode ? Theme.readyGreen : Theme.muted)
+                    }
+                    if grinder.isConnected || grinder.isDemoMode {
+                        HStack {
+                            Text(grinder.connectedName).font(.caption).foregroundStyle(Theme.muted)
+                            Spacer()
+                            Button("断开") { grinder.disconnect() }.font(.caption)
+                        }
+                    } else if !grinder.candidates.isEmpty {
+                        ForEach(grinder.candidates.prefix(3)) { c in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(c.name).font(.caption.weight(.medium))
+                                    Text("信号 \(c.rssi) dBm").font(.caption2).foregroundStyle(Theme.muted)
+                                }
+                                Spacer()
+                                Button("连接") { grinder.connect(candidate: c) }.font(.caption).buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                    Button(grinder.isScanning ? "正在扫描附近磨豆机…（点此停止）" : "扫描附近的 BOOKOO Motto80") {
+                        if grinder.isScanning { grinder.stopScan() } else { grinder.startScan() }
+                    }
+                    .font(.caption)
+                    NavigationLink {
+                        GrinderView(pushedInNavigation: true)
+                            .environmentObject(model)
+                            .environmentObject(grinder)
+                    } label: {
+                        Label("打开磨豆机控制台", systemImage: "slider.horizontal.3")
+                    }
+                    Text("Motto80 用手机蓝牙直连（不在 DATA-S 机身桥接白名单内），可与 BOOKOO 电子秤和咖啡机同时连接。官方当前固件未开放 BLE 远程启停研磨。")
+                        .font(.caption2).foregroundStyle(Theme.muted)
+                } header: {
+                    Label("磨豆机连接（BOOKOO Motto80）", systemImage: "gearshape.2").font(.subheadline.bold())
                 }
 
                 Section {
@@ -284,10 +329,11 @@ struct SettingsView: View {
                     }
                     Link("DATA-S 协议参考：Wendougee SDK", destination: URL(string: "https://github.com/Wendougee/wendougee-sdk")!)
                     Link("OpenHOYI 开源原型（GPL-2.0）", destination: URL(string: "https://github.com/boolean93/openhoyi")!)
+                    Link("BOOKOO Motto80 官方 BLE 协议（MIT）", destination: URL(string: "https://github.com/BooKooCode/OpenSource")!)
                     HStack {
                         Text("版本").font(.subheadline)
                         Spacer()
-                        Text("0.3.4 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
+                        Text("0.3.5 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
                     }
                     Text("本 App 基于 OpenHOYI（GPL-2.0-only）的界面、图标、表盘、提示词与工具/权限架构移植并适配温豆季 DATA-S，非 OpenHOYI 或温豆季官方出品。协议实现参考公开开源社区资料，尚未经你的真机全面回归，请先使用演示模式和小粉量测试。")
                         .font(.caption2).foregroundStyle(Theme.muted)

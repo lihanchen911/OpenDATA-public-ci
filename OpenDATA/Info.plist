@@ -46,9 +46,9 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>用于通过蓝牙连接温豆季 DATA-S 咖啡机、机身关联电子秤以及黑镜 ESP / BOOKOO 电子秤，读取曲线并执行萃取控制。</string>
+	<string>用于通过蓝牙连接温豆季 DATA-S 咖啡机、BOOKOO Motto80 磨豆机，以及黑镜 ESP / BOOKOO 电子秤，读取状态并执行萃取与研磨参数设置。</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>用于连接温豆季 DATA-S 咖啡机与蓝牙电子秤。</string>
+	<string>用于连接温豆季 DATA-S 咖啡机、BOOKOO Motto80 磨豆机与蓝牙电子秤。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>仅在您主动开启 Open MCP 时，允许局域网内的 Claude、Cursor 等 AI 客户端读取机器状态并提交待确认曲线。</string>
 	<key>NSBonjourServices</key>

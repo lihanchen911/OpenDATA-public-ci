@@ -4,7 +4,7 @@ import SwiftUI
 import OpenDATACore
 
 enum OHDest: String, CaseIterable {
-    case home, curves, history, beans, scale, settings
+    case home, curves, history, beans, scale, grinder, settings
 
     var label: String {
         switch self {
@@ -13,6 +13,7 @@ enum OHDest: String, CaseIterable {
         case .history: return "历史"
         case .beans: return "豆子"
         case .scale: return "秤" // task_scale_bottom_tab in BOTTOM mode
+        case .grinder: return "磨豆机"
         case .settings: return "设置"
         }
     }
@@ -24,6 +25,7 @@ enum OHDest: String, CaseIterable {
         case .history: return "nav_history"
         case .beans: return "nav_beans"
         case .scale: return "nav_scale"
+        case .grinder: return "nav_grinder"
         case .settings: return "nav_settings"
         }
     }
@@ -33,6 +35,7 @@ struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var machine: MachineManager
     @EnvironmentObject private var scale: DirectScaleManager
+    @EnvironmentObject private var grinder: DirectGrinderManager
     @Environment(\.colorScheme) private var scheme
 
     @State private var destination: OHDest = .home
@@ -44,6 +47,7 @@ struct RootView: View {
         var list: [OHDest] = [.home, .curves, .history]
         if model.settings.showBeansInNav { list.append(.beans) }
         if model.settings.showScaleInNav { list.append(.scale) }
+        if model.settings.showGrinderInNav { list.append(.grinder) }
         list.append(.settings)
         return list
     }
@@ -104,6 +108,7 @@ struct RootView: View {
         }
         .onChange(of: model.settings.showBeansInNav) { v in if !v && destination == .beans { destination = .home } }
         .onChange(of: model.settings.showScaleInNav) { v in if !v && destination == .scale { destination = .home } }
+        .onChange(of: model.settings.showGrinderInNav) { v in if !v && destination == .grinder { destination = .home } }
     }
 
     @ViewBuilder
@@ -118,6 +123,7 @@ struct RootView: View {
             case .history: HistoryView()
             case .beans: BeansView()
             case .scale: ScaleView()
+            case .grinder: GrinderView()
             case .settings: SettingsView()
             }
         }
@@ -130,7 +136,7 @@ struct RootView: View {
         let count = visibleDests.count
         // TaskLayoutPolicy.phoneLandscapeRailNavGapDp: decorative gutters yield first, min touch height preserved
         let itemH: CGFloat = compact ? 48 : 50
-        let statusReserve: CGFloat = compact ? 75 : 225
+        let statusReserve: CGFloat = compact ? 75 : 232
         let maxGap: CGFloat = compact ? 8 : 6
         let navGap: CGFloat = {
             guard count > 0 else { return 0 }
@@ -186,6 +192,7 @@ struct RootView: View {
                 VStack(spacing: 6) {
                     railMachineCard(compact: false)
                     railScaleCard(compact: false)
+                    railGrinderCard(compact: false)
                 }
                 .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
             }
@@ -260,6 +267,10 @@ struct RootView: View {
                     railMachineCard(compact: false)
                     railScaleCard(compact: false)
                 }
+                HStack(alignment: .top, spacing: 12) {
+                    railGrinderCard(compact: false)
+                    railGrinderStatusCard
+                }
                 Button {
                     showQuickDeviceSheet = false
                     destination = .settings
@@ -285,7 +296,7 @@ struct RootView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
     }
 
     // 左轨底部状态卡：标题行（点+名称）→ 独立状态行 → 整宽操作按钮行，杜绝状态字与按钮挤一行
@@ -366,6 +377,55 @@ struct RootView: View {
                 scale.startScan()
             }
         })
+    }
+
+    private func railGrinderCard(compact: Bool = false) -> some View {
+        let on = grinder.isConnected || grinder.isDemoMode
+        let statusText: String = grinder.isDemoMode ? "演示磨豆机" : (grinder.isConnected ? (grinder.periodInfo.map { "\($0.bladeGap) µm" } ?? "已连接") : "未连接")
+        return railDeviceCard(title: "磨豆机", dotColor: on ? Theme.readyGreen : Theme.studioMuted(scheme), status: statusText,
+                              buttonTitle: on ? "断开" : "连接", compact: compact, onTapTitle: {
+            showQuickDeviceSheet = false
+            destination = .grinder
+        }, onAction: {
+            if on {
+                grinder.disconnect()
+            } else {
+                showQuickDeviceSheet = false
+                destination = .grinder
+                grinder.startScan()
+            }
+        })
+    }
+
+    private var railGrinderStatusCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("实时刀盘间距")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(Theme.shellInk(scheme))
+            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                Text((grinder.isConnected || grinder.isDemoMode) ? "\(grinder.periodInfo?.bladeGap ?? 0)" : "--")
+                    .font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundColor(Theme.shellInk(scheme))
+                Text("µm").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.studioMuted(scheme))
+            }
+            Spacer(minLength: 0)
+            Button {
+                showQuickDeviceSheet = false
+                destination = .grinder
+            } label: {
+                Text("打开控制台")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Theme.studioOnPrimary(scheme))
+                    .frame(maxWidth: .infinity).frame(height: 25)
+                    .background(Theme.studioPrimary(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(7)
+        .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+        .background(Theme.studioCard(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: TaskShellStatusView (BOTTOM mode: two horizontal card groups)

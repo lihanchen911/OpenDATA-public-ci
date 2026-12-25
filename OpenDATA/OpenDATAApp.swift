@@ -19,6 +19,7 @@ struct OpenDATAApp: App {
                 .environmentObject(model)
                 .environmentObject(model.machine)
                 .environmentObject(model.scale)
+                .environmentObject(model.grinder)
                 .environmentObject(model.ai)
                 .environmentObject(model.mcp)
                 .environmentObject(model.closedLoop)

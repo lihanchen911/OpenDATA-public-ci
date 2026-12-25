@@ -52,6 +52,7 @@ final class AppModel: ObservableObject {
 
     let machine = MachineManager()
     let scale = DirectScaleManager()
+    let grinder = DirectGrinderManager()
     let ai = AIAssistant()
     let mcp = LocalMCPServer()
     let closedLoop: ClosedLoopController
@@ -102,6 +103,10 @@ final class AppModel: ObservableObject {
         machine.onPreferenceChange = { [weak self] in
             guard let self else { return }
             self.settings.isMockMode = self.machine.isMockMode
+        }
+
+        grinder.onToast = { [weak self] text in
+            self?.showToast(text)
         }
 
         scale.machineWeightProvider = { [weak machine] in

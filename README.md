@@ -2,7 +2,17 @@
 
 基于 [boolean93/openhoyi](https://github.com/boolean93/openhoyi)（GPL-2.0-only）默认 **STUDIO**（xBloom/Braun 风格）界面移植并适配温豆季 DATA-S 的 iOS App（SwiftUI，未签名 IPA）。
 
-## 当前版本 v0.3.4
+## 当前版本 v0.3.5
+- **新增 BOOKOO Motto80 磨豆机蓝牙连接（官方开放 GATT 协议）**：
+  - 协议栈纯函数位于 Core `Motto80Protocol.swift`（`A5 01` 8 字节小端分片、2 秒重组超时、`appHello` 握手、同包 `baseInfo`/`periodInfo`/`response` 拆分、`geneSetting` / `grindPreset` / `grindSection` 请求构造、官方 FNV-1a 双哈希 32 位 UID），附 `Motto80ProtocolTests` 13 项官方测试向量单测。
+  - `DirectGrinderManager` 独立 `CBCentralManager`，与咖啡机、BOOKOO/黑镜电子秤**同时共存**；按广播名 `BOOKOO MT80 …` 识别（官方 Custom Service UUID 不在广播包内），`withResponse` 严格串行分片写入、单在途请求按业务模块键关联（不按 sequence）、5s 握手超时、6s 请求超时与断线自动清理。
+  - **实时遥测（5Hz）**：传感器实测刀盘间距 µm、研磨转速、下豆速度、刀仓湿度、累计研磨次数、运行状态（兼容新旧固件 `HighSpeedClean`/`HIGHSPEEDCLEAN` 等大小写）、当前预设档位、固件版本（`releaseVer` 自动格式化为 `x.y.z.bbbb` 并检查最低 `v1.2.19.0820`）。
+  - **远程控制**：研磨转速 500–1500 RPM、下豆速度 10–65 RPM、切换 N 档 / 预设 0–9、自动停止/放杯检测/加速清粉开关、背光亮度、休眠时间。
+  - **预设 CRUD**：读取/新增/编辑/删除机器本机预设（保留原 UID，删除前二次确认并自动重排下标），另展示 `grindSection` 研磨区间。
+  - **STUDIO 极简 UI 与入口**：新增「磨豆机」页面（`GrinderView`，自适应宽屏双栏/窄屏单栏，带离线演示磨豆机）；左轨（非紧凑态）底部新增磨豆机状态卡，快捷「设备连接」弹窗新增磨豆机卡与实时间距卡；设置新增「磨豆机连接（BOOKOO Motto80）」区块可原生 push 进控制台，支持「导航显示磨豆机」开关。DATA-S 机身桥接磨豆机标注「仅 BGM_/Milo」，避免混淆。
+  - **官方边界如实标注**：官方当前固件尚未开放 BLE 远程启动/停止研磨（安全评估中），且远程写 `bladeGap` 只改设定数值不改物理刀盘（物理调磨需手动），App 不伪造这两个能力。
+
+## 历史版本 v0.3.4
 - **多 AI 服务商与自定义 Key（不再绑定 DeepSeek）**：
   - 内置 9 家预设 + 自定义接口：DeepSeek、豆包（火山方舟）、Kimi（月之暗面）、智谱 GLM、通义千问（阿里云百炼）、OpenAI、Claude（Anthropic 原生）、Gemini（Google 官方 OpenAI 兼容端点）、硅基流动 SiliconFlow，以及「自定义接口」。
   - **双协议支持**：OpenAI 兼容 `/chat/completions`（Bearer 认证）与 Anthropic 原生 `/v1/messages`（`x-api-key` + `anthropic-version: 2023-06-01`），Anthropic 自动完成 system 分离、工具定义 `input_schema` 转换、连续 `tool_result` 合并进单个 user 消息、`tool_use` ↔ `tool_calls` 转换与角色交替规整（纯函数位于 Core `AIProviders.swift`，附 `AIProviderTests` 单测）。

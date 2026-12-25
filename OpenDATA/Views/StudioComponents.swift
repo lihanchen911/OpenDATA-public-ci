@@ -63,6 +63,21 @@ struct StudioNavIcon: View {
                 p.move(to: CGPoint(x: 8, y: 10.5))
                 p.addLine(to: CGPoint(x: 16, y: 10.5))
                 c.stroke(p, with: .color(color), style: style)
+            case .grinder:
+                // 磨豆机刀盘/机身轮廓：料斗梯形 + 圆柱刀仓 + 出粉短管
+                var hopper = Path()
+                hopper.move(to: CGPoint(x: 6.5, y: 3.2))
+                hopper.addLine(to: CGPoint(x: 17.5, y: 3.2))
+                hopper.addLine(to: CGPoint(x: 16.2, y: 7.2))
+                hopper.addLine(to: CGPoint(x: 7.8, y: 7.2))
+                hopper.closeSubpath()
+                c.stroke(hopper, with: .color(color), style: style)
+                c.stroke(Path(roundedRect: CGRect(x: 5.5, y: 7.8, width: 13, height: 10.5), cornerRadius: 2.5), with: .color(color), style: style)
+                c.stroke(Path(ellipseIn: CGRect(x: 9.6, y: 10.5, width: 4.8, height: 4.8)), with: .color(color), style: style)
+                var base = Path()
+                base.move(to: CGPoint(x: 4, y: 20.6))
+                base.addLine(to: CGPoint(x: 20, y: 20.6))
+                c.stroke(base, with: .color(color), style: style)
             case .settings:
                 c.stroke(Path(ellipseIn: CGRect(x: 8.8, y: 8.8, width: 6.4, height: 6.4)), with: .color(color), style: style)
                 for i in 0..<6 {

@@ -98,6 +98,7 @@ struct AppSettings: Codable {
     // OpenHOYI-aligned navigation & A-D presets & MCP scopes
     var showBeansInNav: Bool = true
     var showScaleInNav: Bool = true
+    var showGrinderInNav: Bool = true
     var presetSlots: [String] = BrewProfile.presets.prefix(4).map { $0.id.uuidString }
     var recentProfileIDs: [String] = []
     var preparedDoseG: Double = 18
@@ -149,7 +150,7 @@ struct AppSettings: Codable {
         case accentName, appearanceMode, deepseekBaseURL, deepseekModel, aiProviderID, aiEndpoints, autoReviewAfterShot
         case mcpPort, strictReadback, maxAutoPressure, brewTempTolerance, preDripCompensation
         case volumeCeilingMl, defaultAutonomyRaw, beanInput, favorites
-        case showBeansInNav, showScaleInNav, presetSlots, recentProfileIDs, preparedDoseG, activeBeanIDString
+        case showBeansInNav, showScaleInNav, showGrinderInNav, presetSlots, recentProfileIDs, preparedDoseG, activeBeanIDString
         case mcpAllowPropose, mcpAllowWriteCurves, mcpAllowWriteBeans, mcpAllowWriteNotes, mcpAllowDisconnect
     }
 
@@ -185,6 +186,7 @@ struct AppSettings: Codable {
         favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? d.favorites
         showBeansInNav = try c.decodeIfPresent(Bool.self, forKey: .showBeansInNav) ?? d.showBeansInNav
         showScaleInNav = try c.decodeIfPresent(Bool.self, forKey: .showScaleInNav) ?? d.showScaleInNav
+        showGrinderInNav = try c.decodeIfPresent(Bool.self, forKey: .showGrinderInNav) ?? d.showGrinderInNav
         let loadedSlots = try c.decodeIfPresent([String].self, forKey: .presetSlots) ?? d.presetSlots
         presetSlots = Array((loadedSlots + Array(repeating: "empty", count: 4)).prefix(4))
         recentProfileIDs = try c.decodeIfPresent([String].self, forKey: .recentProfileIDs) ?? d.recentProfileIDs
