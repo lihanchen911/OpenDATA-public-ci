@@ -512,9 +512,9 @@ public enum Moto80Protocol {
         let saltH: [UInt8] = Array("BK-GRIND-DEFAULT-H-V1".utf8)
         let saltL: [UInt8] = Array("BK-GRIND-DEFAULT-L-V1".utf8)
 
-        let hexDigits = deviceID.unicodeScalars.filter { s in
+        let hexDigits: [Unicode.Scalar] = Array(deviceID.unicodeScalars.filter { s in
             (s.value >= 0x30 && s.value <= 0x39) || (s.value >= 0x41 && s.value <= 0x46) || (s.value >= 0x61 && s.value <= 0x66)
-        }
+        })
         func nibble(_ s: Unicode.Scalar) -> UInt8 {
             let v = s.value
             if v <= 0x39 { return UInt8(v - 0x30) }

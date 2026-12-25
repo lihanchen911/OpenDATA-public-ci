@@ -49,7 +49,7 @@ final class Moto80ProtocolTests: XCTestCase {
         let json = "{\"response\":{\"geneSetting\":{\"result\":\"success\",\"data\":{\"bladeGap\":420,\"name\":\"意式深烘\"}}}}"
         let original = Data(json.utf8)
         let frames = try Moto80Protocol.fragment(original, sequence: 7, packetLength: 20)
-        XCTAssertGreaterThan(frames.count, 10)
+        XCTAssertEqual(frames.count, 8) // 95 UTF-8 字节 / 每片 12 字节 = 8 片
         var r = Moto80Reassembler()
         var result: Data? = nil
         for f in frames {
@@ -160,7 +160,8 @@ final class Moto80ProtocolTests: XCTestCase {
         // 中文 11 个字（33 字节）会被截断到 <= 32 字节且不破字符
         let longChinese = String(repeating: "磨", count: 20)
         let clean = Moto80Protocol.sanitizePresetName(longChinese)
-        XCTAssertEqual(clean.utf8.count, 32)
+        XCTAssertEqual(clean.utf8.count, 30) // 每汉字 3 字节，放满 10 字为 30 字节，第 11 字 33>32 即停且不破字符
+        XCTAssertLessThanOrEqual(clean.utf8.count, 32)
         XCTAssertNil(Moto80Protocol.grindPresetAdd(uid: "short", index: 0, name: "A", bladeGap: 100, feedingRpm: 50, grindRpm: 800))
         XCTAssertNil(Moto80Protocol.grindPresetUpdate(uid: uid))
         XCTAssertNil(Moto80Protocol.grindPresetUpdate(uid: uid, grindRpm: 1600))

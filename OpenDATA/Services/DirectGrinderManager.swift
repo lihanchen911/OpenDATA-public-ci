@@ -270,7 +270,7 @@ private final class Moto80BLETransport: NSObject, CBCentralManagerDelegate, CBPe
         peripheral.setNotifyValue(true, for: tx)
 
         // 兜底：3.5s 内若状态回调未到达但已订阅成功，则直接进入握手
-        Task { [weak self, weak peripheral, weak tx] in
+        Task { @MainActor [weak self, weak peripheral, weak tx] in
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             guard let self, let p = peripheral, let t = tx, self.active?.identifier == p.identifier, t === self.txChar, t.isNotifying, !self.subscribeHandled else { return }
             self.subscribeHandled = true
@@ -879,8 +879,8 @@ final class DirectGrinderManager: ObservableObject {
             Moto80Preset(uid: "000000000000000000000000000000c3", name: "手冲", bladeGap: 560, feedingRpm: 60, grindRpm: 1100, totalGrinds: 36, index: 2)
         ]
         sections = [
-            (["name": "意式", "range": [120, 300]] as [String: Any]).flatMap { Moto80Section(dict: $0) },
-            (["name": "手冲", "range": [450, 700]] as [String: Any]).flatMap { Moto80Section(dict: $0) }
+            Moto80Section(dict: ["name": "意式", "range": [120, 300]]),
+            Moto80Section(dict: ["name": "手冲", "range": [450, 700]])
         ].compactMap { $0 }
         lastSampleAt = Date()
         statusText = "演示磨豆机已连接（全部参数与预设可试操作）"
