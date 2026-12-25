@@ -555,7 +555,7 @@ struct ExtractionRunningView: View {
 
     private func presetQuickCard(slot: Int, compact: Bool) -> some View {
         let p = model.profileForSlot(slot)
-        let selected = p.id == profile.id
+        let selected = p?.id == profile.id
         let colors = [Theme.morandiDustyBlue, Theme.morandiSageGreen, Theme.morandiWarmOat, Theme.morandiSoftBlush]
         let letter = model.slotLabel(slot)
         return Button {
@@ -707,7 +707,7 @@ struct ExtractionRunningView: View {
 
     private func compactSlotPill(slot: Int) -> some View {
         let p = model.profileForSlot(slot)
-        let selected = p.id == profile.id
+        let selected = p?.id == profile.id
         let colors = [Theme.morandiDustyBlue, Theme.morandiSageGreen, Theme.morandiWarmOat, Theme.morandiSoftBlush]
         let letter = model.slotLabel(slot)
         return Button { tapPresetSlot(slot: slot, profile: p) } label: {
@@ -1180,7 +1180,7 @@ struct DoseTuneSheet: View {
                         var p = baseProfile
                         p.finishKind = .volume
                         p.finishValue = waterMl
-                        p.brewTempC = tempC
+                        p.brewTempC = Int(tempC.rounded())
                         p.name = baseProfile.name
                         overrideProfile = p
                         dismiss()
@@ -1197,7 +1197,7 @@ struct DoseTuneSheet: View {
                         p.id = UUID()
                         p.finishKind = .volume
                         p.finishValue = waterMl
-                        p.brewTempC = tempC
+                        p.brewTempC = Int(tempC.rounded())
                         p.name = "\(baseProfile.name) \(Int(doseG))g"
                         model.saveUserProfile(p, select: true)
                         overrideProfile = nil
@@ -1214,7 +1214,7 @@ struct DoseTuneSheet: View {
         .onAppear {
             doseG = model.settings.preparedDoseG
             waterMl = (overrideProfile ?? baseProfile).finishKind == .volume ? (overrideProfile ?? baseProfile).finishValue : max(25, baseProfile.finishValue * 1.5)
-            tempC = (overrideProfile ?? baseProfile).brewTempC
+            tempC = Double((overrideProfile ?? baseProfile).brewTempC)
         }
     }
 }

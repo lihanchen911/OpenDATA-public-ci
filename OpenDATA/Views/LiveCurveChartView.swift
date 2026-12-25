@@ -233,7 +233,7 @@ struct LiveCurveChartView: View {
                 let mf = p.stages.filter { $0.priority == .flow }.map { $0.flow }.max() ?? 0
                 obs.append(mf)
             case .temperature:
-                obs.append(p.brewTempC)
+                obs.append(Double(p.brewTempC))
             default: break
             }
         }
