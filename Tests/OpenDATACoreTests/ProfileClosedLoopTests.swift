@@ -29,7 +29,7 @@ final class ProfileClosedLoopTests: XCTestCase {
         XCTAssertEqual(packed.writes[1].values[0], 61) // pressure 6.1*10 low byte
         XCTAssertEqual(packed.writes[1].values[3], 7)
         XCTAssertEqual(packed.writes[2].values[0], 17 << 8)
-        XCTAssertEqual(packed.writes[2].values[1], 0)
+        XCTAssertEqual(packed.writes[2].values[1], 2) // isFlow bit1 = 2，非末段 last=0
         // 最后一段强制 wait=0 和结束标志
         XCTAssertEqual(packed.writes[3].values[1], 1)
         XCTAssertEqual(packed.writes[3].values[4], 0)

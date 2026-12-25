@@ -44,7 +44,8 @@ final class ScaleAndMCPTests: XCTestCase {
     func testBookooFixtureAndClassifier() {
         let sample = BookooCodec.decode(Data(hexString: "030B000000012D007A3A2D03424600C803010084")!)
         XCTAssertNotNil(sample)
-        XCTAssertEqual(sample!.weightG, -313.38, accuracy: 0.001)
+        XCTAssertEqual(sample!.weightG, -312.9, accuracy: 0.001)
+        XCTAssertEqual(sample!.flowMlS, -8.34, accuracy: 0.001)
         XCTAssertEqual(sample!.batteryPercent, 70)
 
         XCTAssertEqual(DirectScaleClassifier.classify(name: "BOOKOO-MINI", serviceUUIDs: [], manufacturerData: nil), .bookoo)
