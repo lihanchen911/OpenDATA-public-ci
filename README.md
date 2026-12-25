@@ -1,49 +1,14 @@
-# OpenDATA — 温豆季 DATA-S 的 iOS 原生控制 + AI 客户端
+# OpenDATA — 温豆季 DATA-S 智能控制 App（iOS，OpenHOYI 移植版）
 
-参考 **OpenHOYI** 对 HOYI 咖啡机的控制与 AI 架构，为 **温豆季 DATA-S** 独立编写的原生 SwiftUI App（零第三方 SPM 依赖，iOS 16+）。
+OpenDATA 是以开源项目 [boolean93/openhoyi](https://github.com/boolean93/openhoyi)（GPL-2.0-only）为源码蓝本，移植到 **iOS SwiftUI** 并接入 **温豆季 DATA-S** 的非官方咖啡机控制与 AI 调参应用。
 
-## 功能概览
-
-- **机身直连控制**：CoreBluetooth BLE（服务 `00010203-...-1910`，Modbus 特征 `2b10`，FF55 控制特征 `2c10`），遥测与线圈状态轮询、冲泡/蒸汽锅炉开关与目标温度、原生曲线（压力优先/流量优先、浸泡等待、目标液重或泵水量）下发 + 逐块 FC03 回读 + 启动/停止、一键槽绑定。
-- **手动与自由模式**：手动定压定时萃取、自由变压/变流（reg 15=4、1459 模式、1419 目标）、原生冲洗/清洁。
-- **电子秤双路径**：
-  - 机身 FF55 关联电子秤（BOOKOO / TFY_ / AiLink_ / ECLAIR / wiseda）：在机身连接并使用机身原生重量目标（同时 App 本地监控作为上限保护）。
-  - iPhone 直连电子秤（泰摩黑镜 ESP `0xFFF0` / BOOKOO `0x0FFE`）：硬件去皮并验证零位、4Hz/10Hz 秤重读取、本地按目标液重 + 预滴流补偿精准停萃。
-- **曲线库与编辑器**：5 条预置曲线、分段增删（1–12 段）、压力/流量优先切换、水温与目标设置、曲线 JSON 导入/分享、CSV 历史导出、绑定机身一键槽。
-- **历史曲线复盘**：每次萃取记录目标与实测压力/流量/液重/水温曲线，支持评分、风味标签、补录液重、DeepSeek 单杯专业复盘。
-- **DATA.AI（DeepSeek 工具调用）**：7 个只读/提案工具（读取机器状态、曲线库、历史与采样曲线、豆包/机器配置建议、提交曲线提案），绝不向模型暴露启停与加热工具。AI 提案进入原生待确认卡片，必须手动确认保存与下发；结果旁直接提供下一步按钮。
-- **自动闭环调参（L1 / L2 / L3）**：
-  - L1 方案建议：按豆子属性生成基线并给调整解释。
-  - L2 半自动闭环（默认）：自动调参 → 下发与严格回读 → 自动去皮/稳定基准 → 全部门禁通过 → 人换粉后一键启动 → 秤重/时间/水量上限本地监控停萃 → 口味标签反馈生成下一杯。
-  - L3 监督式自动连杯：授权 2–5 杯批次，杯间倒计时（可暂停/改立即开始/取消）结束且门禁全绿时自动启动；严格回读强制开启。
-  - **大模型不进入杯内 0.25s 实时停萃回路**：萃取安全完全由本地确定性代码执行（缺水报警、残压、异常高压 >13bar 连续 4 次、泵水量安全上限、最长萃取时长、秤数据超时、断连提醒）。
-- **局域网 Open MCP**：Streamable HTTP（`/mcp`）、Bearer Token（存钥匙串）、默认端口 `18765`，供 Claude / Cursor 等外部 AI 读取与提案，提案同样需在 App 原生确认。
-- **内置演示模式（Mock）**：不依赖硬件即可体验全部页面、曲线编辑下发、电子秤去皮、AI 工具调用（配置 Key 后）和 L2/L3 自动闭环。
-
-## 本地测试与构建
-
-```bash
-# 纯 Swift 核心协议/闭环单元测试（macOS / Linux Swift 工具链）
-swift test
-
-# 安装 XcodeGen 后生成 Xcode 工程
-brew install xcodegen
-xcodegen generate
-
-# 无签名真机构建（IPA 未签名，需 AltStore / SideStore / 爱思助手 / Xcode 自签）
-xcodebuild -project OpenDATA.xcodeproj -scheme OpenDATA \
-  -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-```
-
-仓库内 `.github/workflows/build-ios.yml` 会在 GitHub Actions `macos-15` 上自动跑单元测试并打包 `OpenDATA-unsigned.ipa`。
-
-## 真机安全提示
-
-1. 使用真机控制前，请先在旁边观察。任何异常优先按 DATA-S **机身物理停止键**。
-2. 首次连接建议先确认固件号与曲线格式（固件 18706 为压缩格式分界），并在机身水箱充足、锅炉升温稳定时测试下发与停止。
-3. 大模型生成的曲线会经过本地硬边界清洗（水温 85–96°C、压力上限、液重 ≤120g 等），仍需通过“回读校验”门禁才允许进入自动闭环。
+## 与 OpenHOYI 源码的对齐内容
+- **原版界面与视觉**：精确色板（`#F6F4F0` 暖米白、`#087A78` 经典青绿等 4 套主题色板）、原版 17 个 SVG VectorDrawable 矢量图标逐 path 移植（`OHSVGIcons.swift`）、原版表盘几何（`BoilerTemperatureDial.kt` 半径、148°/244° 弧线、25 刻度、薄荷目标胶囊与手绘杯/云图标）1:1 移植为 SwiftUI `Canvas`。
+- **首页与导航**：双锅炉圆表盘 + 加热开关 + `−/+` 步进、A–D 直接预设 2×2 网格（`PresetSlots` / `HomeDirectPresetSlots`）、底部导航「首页 / 曲线 / 历史 / 豆子 / 秤 / 设置」（`TaskNavigationModel` primary + tools，支持开关豆子/秤入口）、萃取全屏覆盖并锁定底部导航（`extraction_nav_locked`），底部红色「立即停止萃取」零二次确认。
+- **曲线库与原生编辑器**：参考 `curve-library-v2.png` 的阶段阶梯缩略图列表、三栏指标、阶段目标横段图（附「阶段目标示意，不代表实际时间走势」注释）与「用于本杯 →」。原生编辑器严格执行压力/流量互斥、禁末段浸泡、最多 12 段及 `ProfileCompiler` 安全校验，**只有显式点击「保存到曲线库」才保存**；保存成功后直接给出「下发到工作槽」「下发并用于本杯」下一步按钮。
+- **HOYI.AI**：内嵌 `AiChatPolicy.SYSTEM` 原版英文安全策略（补充 DATA-S 参数映射说明）+ `AiPromptTemplates.kt` 7 个引导模板与「输入框非空弹窗确认覆盖、自动定位填空光标」规则（`AiPromptTemplates`）。对话工具采用原版命名：`machine_context`、`list_curves`、`custom_curve_document`、`extraction_history`、`extraction_samples`、`bean_inventory`、`bean_detail`、`present_curve_cards`（仅允许本轮读取过的 ID）、`propose_custom_curve`、`propose_bean_entry`、`propose_brew_review`。AI 绝不保存或操作机器。原跨杯自动闭环 L1/L2/L3（默认 L2）与完杯 AI 评价保留。
+- **Open MCP**：对齐 `OpenHoyiToolRegistry.kt` 的 21 个工具命名、`McpToolAnnotations` 注解与 Scope 授权模型（`propose` 默认开，`write:curves`/`write:notes`/`write:beans`/`disconnect` 默认关）。提案进入统一「待确认提案收件箱」，只打开预填原生编辑器，绝不写机器。MCP 不提供启动/停止萃取或修改锅炉加热的工具。
+- **DATA-S 协议与配件**：基于温豆季公开 SDK 与社区开源协议研究（Modbus/FF55 BLE）实现工作槽曲线写入与回执校验、双锅炉控制、冲洗、手动定压、自由变压/流、机身秤/磨豆机桥接，另支持手机直连泰摩黑镜 ESP/BOOKOO 电子秤。
 
 ## 许可证
-
-GPL-3.0-or-later。详见 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。
+GPL-2.0-only。移植自 OpenHOYI 的部分详见 `THIRD_PARTY_NOTICES.md` 与 `LICENSE`。

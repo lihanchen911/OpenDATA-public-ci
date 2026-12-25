@@ -19,6 +19,7 @@ final class LocalMCPServer: ObservableObject {
     private var ports: Int = 18765
 
     var callTool: ((String, [String: Any]) async -> String)?
+    var toolsProvider: (() -> [[String: Any]])?
 
     init() {
         if let saved = KeychainStore.read("openmcp.token"), !saved.isEmpty {
@@ -205,11 +206,21 @@ final class LocalMCPServer: ObservableObject {
         case "ping":
             sendJSONData(connection: conn, id: id, status: 200, data: MCPProtocolCodec.success(id: request.id ?? .null, result: .object([:])))
         case "tools/list":
-            sendJSONData(connection: conn, id: id, status: 200, data: MCPProtocolCodec.success(id: request.id ?? .null, result: .object(["tools": OpenDATAITools.toolSummaryJSON()])))
+            let toolValues: [JSONValue]
+            if let provider = toolsProvider {
+                toolValues = provider().compactMap { dict in
+                    guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
+                    return try? JSONValue.parse(data)
+                }
+            } else {
+                toolValues = OpenDATAITools.toolSummaryJSON()
+            }
+            sendJSONData(connection: conn, id: id, status: 200, data: MCPProtocolCodec.success(id: request.id ?? .null, result: .object(["tools": .array(toolValues)])))
         case "tools/call":
             let params = request.params
             let name = params["name"]?.stringValue ?? ""
-            guard OpenDATAITools.specs.contains(where: { $0.name == name }) else {
+            let allowedNames = toolsProvider?().compactMap { $0["name"] as? String }
+            if allowedNames == nil && !OpenDATAITools.specs.contains(where: { $0.name == name }) {
                 sendJSONData(connection: conn, id: id, status: 200, data: MCPProtocolCodec.success(id: request.id ?? .null, result: MCPProtocolCodec.toolResult(.object(["error": .string("未知工具 \(name)")]), isError: true)))
                 return
             }

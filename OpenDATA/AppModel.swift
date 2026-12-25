@@ -36,6 +36,19 @@ final class AppModel: ObservableObject {
     @Published var isActionBusy = false
     @Published var liveCurveSamples: [BrewSample] = []
 
+    // OpenHOYI-aligned state: bean inventory, unified proposal inbox, extraction overlay, native editors
+    @Published var beanBatches: [BeanBatch] = []
+    @Published var beanLedger: [BeanLedgerEntry] = []
+    @Published var inboxProposals: [InboxProposal] = []
+    @Published var isAIChatPresented = false
+    @Published var isExtractionVisible = false
+    @Published var brewPrepProfile: BrewProfile? = nil
+    @Published var editorLaunch: EditorLaunch? = nil
+    @Published var beanFormDraft: BeanBatch? = nil
+    @Published var reviewDraftLaunch: ReviewDraftLaunch? = nil
+    @Published var inboxSheetPresented = false
+    @Published var eventLog: [String] = []
+
     let machine = MachineManager()
     let scale = DirectScaleManager()
     let ai = AIAssistant()
@@ -66,6 +79,9 @@ final class AppModel: ObservableObject {
             self.selectedProfileID = BrewProfile.presets[0].id
         }
         self.closedLoop = ClosedLoopController()
+        self.beanBatches = LocalStore.load([BeanBatch].self, file: "beans.json", default: [])
+        self.beanLedger = LocalStore.load([BeanLedgerEntry].self, file: "bean_ledger.json", default: [])
+        self.inboxProposals = LocalStore.load([InboxProposal].self, file: "inbox_proposals.json", default: [])
 
         ai.app = self
         closedLoop.app = self
@@ -92,11 +108,15 @@ final class AppModel: ObservableObject {
             return (machine.telemetry.weightG, machine.telemetry.flowMlS)
         }
 
+        mcp.toolsProvider = { [weak self] in
+            self?.mcpToolDescriptors() ?? []
+        }
         mcp.callTool = { [weak self] name, argsDict in
             guard let self else { return "{\"error\":\"App 不可用\"}" }
-            let data = (try? JSONSerialization.data(withJSONObject: argsDict)) ?? Data("{}".utf8)
-            let json = String(data: data, encoding: .utf8) ?? "{}"
-            return await self.executeTool(name: name, argumentsJSON: json)
+            let client = (argsDict["_clientName"] as? String) ?? "Open MCP"
+            var clean = argsDict
+            clean.removeValue(forKey: "_clientName")
+            return await self.executeMCPTool(name: name, args: clean, clientName: client).text
         }
     }
 
@@ -173,6 +193,7 @@ final class AppModel: ObservableObject {
             userProfiles.append(p)
         }
         if select { selectedProfileID = p.id }
+        recordEvent("curve.saved", p.name)
         showToast("已保存曲线「\(p.name)」")
     }
 
@@ -321,12 +342,20 @@ final class AppModel: ObservableObject {
             let duration = (elapsed * 10).rounded() / 10
             let name = mStatus == .manual ? "手动萃取" : p.name
             let shot = ShotRecord(startedAt: trackerStart, endedAt: Date(), profileId: p.id, profileName: name,
-                                  profileSnapshot: p, beanName: settings.beanInput.beanName, doseG: settings.beanInput.doseG,
+                                  profileSnapshot: p, beanName: preparedBean?.name ?? settings.beanInput.beanName, doseG: preparedBean != nil ? settings.preparedDoseG : settings.beanInput.doseG,
                                   targetYieldG: p.finishKind == .weight ? p.finishValue : 0,
                                   measuredYieldG: yield, durationS: max(0.1, duration), peakPressure: trackerPeakP,
                                   avgPressure: avgP, peakFlow: trackerSamples.map { $0.flow }.max() ?? 0,
                                   samples: trackerSamples, isMock: machine.isMockMode)
             addShot(shot)
+            recordEvent("shot.completed", "\(shot.profileName) · \(String(format: "%.1f", shot.measuredYieldG))g")
+            if settings.autoReviewAfterShot && !shot.isMock && shot.samples.count >= 10 {
+                let sid = shot.id
+                Task { [weak self] in
+                    guard let self, let text = await self.requestAIReview(for: shot) else { return }
+                    self.updateShotReview(id: sid, text: text)
+                }
+            }
         }
     }
 

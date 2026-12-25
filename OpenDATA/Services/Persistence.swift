@@ -78,7 +78,7 @@ struct AppSettings: Codable {
     var lastPeripheralID: String = ""
     var weightSource: WeightRegisterSource = .automatic
     var profileFormatOverride: String = "auto"
-    var accentName: String = "teal"
+    var accentName: String = "classic"
     var appearanceMode: String = "system"
     var deepseekBaseURL: String = "https://api.deepseek.com"
     var deepseekModel: String = "deepseek-chat"
@@ -93,6 +93,19 @@ struct AppSettings: Codable {
     var beanInput: BeanProfileInput = BeanProfileInput()
     var favorites: [String] = []
 
+    // OpenHOYI-aligned navigation & A-D presets & MCP scopes
+    var showBeansInNav: Bool = true
+    var showScaleInNav: Bool = true
+    var presetSlots: [String] = BrewProfile.presets.prefix(4).map { $0.id.uuidString }
+    var recentProfileIDs: [String] = []
+    var preparedDoseG: Double = 18
+    var activeBeanIDString: String = ""
+    var mcpAllowPropose: Bool = true
+    var mcpAllowWriteCurves: Bool = false
+    var mcpAllowWriteBeans: Bool = false
+    var mcpAllowWriteNotes: Bool = false
+    var mcpAllowDisconnect: Bool = false
+
     init() {}
 
     enum CodingKeys: String, CodingKey {
@@ -100,6 +113,8 @@ struct AppSettings: Codable {
         case accentName, appearanceMode, deepseekBaseURL, deepseekModel, autoReviewAfterShot
         case mcpPort, strictReadback, maxAutoPressure, brewTempTolerance, preDripCompensation
         case volumeCeilingMl, defaultAutonomyRaw, beanInput, favorites
+        case showBeansInNav, showScaleInNav, presetSlots, recentProfileIDs, preparedDoseG, activeBeanIDString
+        case mcpAllowPropose, mcpAllowWriteCurves, mcpAllowWriteBeans, mcpAllowWriteNotes, mcpAllowDisconnect
     }
 
     init(from decoder: Decoder) throws {
@@ -110,7 +125,8 @@ struct AppSettings: Codable {
         lastPeripheralID = try c.decodeIfPresent(String.self, forKey: .lastPeripheralID) ?? d.lastPeripheralID
         weightSource = try c.decodeIfPresent(WeightRegisterSource.self, forKey: .weightSource) ?? d.weightSource
         profileFormatOverride = try c.decodeIfPresent(String.self, forKey: .profileFormatOverride) ?? d.profileFormatOverride
-        accentName = try c.decodeIfPresent(String.self, forKey: .accentName) ?? d.accentName
+        let rawAccent = try c.decodeIfPresent(String.self, forKey: .accentName) ?? d.accentName
+        accentName = OHThemeKey.fromStored(rawAccent).rawValue
         appearanceMode = try c.decodeIfPresent(String.self, forKey: .appearanceMode) ?? d.appearanceMode
         deepseekBaseURL = try c.decodeIfPresent(String.self, forKey: .deepseekBaseURL) ?? d.deepseekBaseURL
         deepseekModel = try c.decodeIfPresent(String.self, forKey: .deepseekModel) ?? d.deepseekModel
@@ -124,5 +140,17 @@ struct AppSettings: Codable {
         defaultAutonomyRaw = try c.decodeIfPresent(Int.self, forKey: .defaultAutonomyRaw) ?? d.defaultAutonomyRaw
         beanInput = try c.decodeIfPresent(BeanProfileInput.self, forKey: .beanInput) ?? d.beanInput
         favorites = try c.decodeIfPresent([String].self, forKey: .favorites) ?? d.favorites
+        showBeansInNav = try c.decodeIfPresent(Bool.self, forKey: .showBeansInNav) ?? d.showBeansInNav
+        showScaleInNav = try c.decodeIfPresent(Bool.self, forKey: .showScaleInNav) ?? d.showScaleInNav
+        let loadedSlots = try c.decodeIfPresent([String].self, forKey: .presetSlots) ?? d.presetSlots
+        presetSlots = Array((loadedSlots + Array(repeating: "empty", count: 4)).prefix(4))
+        recentProfileIDs = try c.decodeIfPresent([String].self, forKey: .recentProfileIDs) ?? d.recentProfileIDs
+        preparedDoseG = try c.decodeIfPresent(Double.self, forKey: .preparedDoseG) ?? d.preparedDoseG
+        activeBeanIDString = try c.decodeIfPresent(String.self, forKey: .activeBeanIDString) ?? d.activeBeanIDString
+        mcpAllowPropose = try c.decodeIfPresent(Bool.self, forKey: .mcpAllowPropose) ?? d.mcpAllowPropose
+        mcpAllowWriteCurves = try c.decodeIfPresent(Bool.self, forKey: .mcpAllowWriteCurves) ?? d.mcpAllowWriteCurves
+        mcpAllowWriteBeans = try c.decodeIfPresent(Bool.self, forKey: .mcpAllowWriteBeans) ?? d.mcpAllowWriteBeans
+        mcpAllowWriteNotes = try c.decodeIfPresent(Bool.self, forKey: .mcpAllowWriteNotes) ?? d.mcpAllowWriteNotes
+        mcpAllowDisconnect = try c.decodeIfPresent(Bool.self, forKey: .mcpAllowDisconnect) ?? d.mcpAllowDisconnect
     }
 }

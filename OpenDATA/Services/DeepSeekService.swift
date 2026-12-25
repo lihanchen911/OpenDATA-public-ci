@@ -39,7 +39,7 @@ enum OpenAICompatibleClient {
         var messages = initialMessages
         let apiTools: [[String: Any]]? = tools
 
-        for _ in 0..<6 {
+        for _ in 0..<12 {
             try Task.checkCancellation()
             var body: [String: Any] = [
                 "model": model,
@@ -105,7 +105,7 @@ enum OpenAICompatibleClient {
             }
             return content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "模型未返回文本，请重试。" : content
         }
-        throw DeepSeekError.badPayload("工具调用轮次超过 6 次仍未结束，已中止保护")
+        throw DeepSeekError.badPayload("工具调用轮次超过 12 次仍未结束，已中止保护")
     }
 
     static func functionTools() -> [[String: Any]] {
