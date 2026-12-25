@@ -526,7 +526,7 @@ struct ExtractionRunningView: View {
     // MARK: actionDock (Studio bottom bar: beanQuickAction + primary start/stop 54dp)
     private func actionDock(compact: Bool) -> some View {
         let btnH: CGFloat = compact ? 48 : 54
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             // ExtractionBeanQuickActionView compact square bean button (locked during shot)
             Button { showBeanSheet = true } label: {
                 VStack(spacing: 2) {

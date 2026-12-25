@@ -409,7 +409,7 @@ final class MachineManager: ObservableObject {
         let onReq = try ModbusCodec.writeCoil(address: coil, on: true)
         let offReq = try ModbusCodec.writeCoil(address: coil, on: false)
         func release() async throws {
-            try await runModbus(offReq, expectedFC: 0x05, timeout: 4.0, allowRetry: true, label: "释放线圈 \(coil) OFF")
+            _ = try await runModbus(offReq, expectedFC: 0x05, timeout: 4.0, allowRetry: true, label: "释放线圈 \(coil) OFF")
         }
         do {
             _ = try await runModbus(onReq, expectedFC: 0x05, timeout: 1.0, allowRetry: false, label: "点动线圈 \(coil) ON")
