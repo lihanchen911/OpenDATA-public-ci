@@ -798,6 +798,7 @@ private struct StageEditorCard: View {
 struct ProposalInboxView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
@@ -805,9 +806,9 @@ struct ProposalInboxView: View {
                 VStack(spacing: 12) {
                     Spacer()
                     Image(systemName: "tray").font(.system(size: 44)).foregroundStyle(Theme.muted)
-                    Text("暂无待确认的提案").font(.headline).foregroundStyle(Theme.ink)
+                    Text("暂无待确认的提案").font(.headline).foregroundStyle(Theme.studioInk(scheme))
                     Text("DATA.AI 或 Open MCP 生成的曲线、豆子入库、复盘草稿都会先进入这里，只有你确认并原生保存后才会生效。")
-                        .font(.caption).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 32)
+                        .font(.caption).foregroundStyle(Theme.studioMuted(scheme)).multilineTextAlignment(.center).padding(.horizontal, 32)
                     Spacer()
                 }
             } else {
