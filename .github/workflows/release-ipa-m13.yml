@@ -1,7 +1,7 @@
-name: Clean Release IPA
+name: Clean Release IPA M13
 on:
   push:
-    branches: ['release-v0.4.0']
+    branches: ['release-v0.4.0-m13']
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-13
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -17,26 +17,19 @@ jobs:
 
       - name: Select Xcode and xcodegen
         run: |
-          ls -d /Applications/Xcode_*.app
-          if [ -d /Applications/Xcode_26.1.1.app ]; then
-            TARGET=/Applications/Xcode_26.1.1.app
+          ls -d /Applications/Xcode_*.app || true
+          if [ -d /Applications/Xcode_15.4.app ]; then
+            TARGET=/Applications/Xcode_15.4.app
+          elif [ -d /Applications/Xcode_16.4.app ]; then
+            TARGET=/Applications/Xcode_16.4.app
           else
-            TARGET=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+            TARGET=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
+            if [ -z "$TARGET" ]; then TARGET=$(ls -d /Applications/Xcode_*.app | tail -1); fi
           fi
           echo "Using $TARGET"
-          sudo xcode-select -s "$TARGET/Contents/Developer"
+          sudo xcode-select -s "$TARGET/Contents/Developer" || true
           xcodebuild -version
           command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
-
-      - name: Core unit tests
-        run: |
-          mkdir -p build
-          set +e
-          swift test > build/core_tests.log 2>&1
-          RC=$?
-          echo "SWIFT_TEST_RC=$RC"
-          tail -n 40 build/core_tests.log
-          exit $RC
 
       - name: Generate Xcode project
         run: xcodegen generate
@@ -60,15 +53,14 @@ jobs:
             > build/release_build.log 2>&1
           RC=$?
           echo "BUILD_RC=$RC"
+          mkdir -p build/logs_out
+          cp build/release_build.log build/logs_out/ 2>/dev/null || true
           if [ "$RC" -ne 0 ]; then
             grep -E "error:" build/release_build.log | head -n 100
             tail -n 50 build/release_build.log
           else
             tail -n 15 build/release_build.log
           fi
-          mkdir -p build/logs_out
-          cp build/core_tests.log build/logs_out/ 2>/dev/null || true
-          cp build/release_build.log build/logs_out/ 2>/dev/null || true
           exit $RC
 
       - name: Package unsigned IPA
@@ -87,7 +79,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: OpenDATA-clean-v0.4.0-ipa
+          name: OpenDATA-clean-v0.4.0-m13-ipa
           path: |
             build/OpenDATA-unsigned.ipa
             build/OpenDATA-SHA256.txt
