@@ -630,7 +630,7 @@ final class DirectGrinderManager: ObservableObject {
             return demoRespond(module: module, requestData: payload)
         }
         guard isConnected else { throw Moto80ClientError.notConnected }
-        return try await withCheckedContinuation { (cont: CheckedContinuation<Moto80Response, Error>) in
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Moto80Response, Error>) in
             requestQueue.append(QueuedRequest(module: module, payload: payload, continuation: cont))
             pumpRequestQueue()
         }
