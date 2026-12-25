@@ -361,10 +361,10 @@ struct ExtractionRunningView: View {
                     samples: model.liveCurveSamples,
                     showTargets: true,
                     showWeight: true,
-                    showFlow: true,
                     compact: false,
                     height: 240,
-                    overlayProfile: profile
+                    overlayProfile: profile,
+                    showFlow: true
                 )
                 if model.liveCurveSamples.isEmpty && !isLiveRunning {
                     Text("实时曲线将在开泵后绘制\n压力 / 液重 / 流量")
