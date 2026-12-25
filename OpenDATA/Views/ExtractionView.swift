@@ -18,7 +18,7 @@ struct BrewPreparationSheet: View {
 
     private var hasFreshScale: Bool {
         (scale.isConnected && (scale.sampleAgeSeconds ?? 999) < 4) ||
-        (machine.isConnected && machine.integrationFlags.scaleBridge && machine.telemetry.volumeMl >= 0)
+        (machine.isConnected && ((machine.integrationFlags & 0x04) != 0) && machine.telemetry.volumeMl >= 0)
     }
 
     private var weightNow: Double {
@@ -190,25 +190,19 @@ struct ExtractionRunningView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.pageBg(for: .light))
         }
-        .onReceive(NotificationCenter.default.publisher(for: .opendataShotCompleted)) { note in
-            if let shot = note.userInfo?["shot"] as? ShotRecord {
-                completedShot = shot
-                finished = true
-                reviewText = shot.aiReview
-                if reviewText.isEmpty && model.ai.hasAPIKey {
-                    Task { await triggerReview(for: shot) }
-                }
-            }
-        }
         .task {
             while !Task.isCancelled && !finished {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 let elapsed = Date().timeIntervalSince(startedAt)
                 if machine.isBrewingLikeState || machine.telemetry.pressureBar > 1.2 { sawRunning = true }
                 // Fallback completion when machine returns to idle after a real run and pump settled
+                if completedShot == nil, let s = model.shots.first(where: { $0.startedAt.timeIntervalSince(startedAt) > -10 }) {
+                    completedShot = s
+                    if reviewText.isEmpty { reviewText = s.aiReview }
+                }
                 if sawRunning && elapsed > 8 && machine.runStatus == .idle && machine.telemetry.pressureBar < 0.6 {
                     finished = true
-                    let s = model.shots.first(where: { $0.startedAt.timeIntervalSince(startedAt) > -10 })
+                    let s = completedShot ?? model.shots.first(where: { $0.startedAt.timeIntervalSince(startedAt) > -10 })
                     completedShot = s
                     if let s {
                         reviewText = s.aiReview
@@ -224,7 +218,7 @@ struct ExtractionRunningView: View {
     private var headerRow: some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(finished ? "本杯已完成" : (machine.runStatus == .manualBrew ? "手动萃取中" : "正在萃取"))
+                Text(finished ? "本杯已完成" : (machine.runStatus == .manual ? "手动萃取中" : "正在萃取"))
                     .font(.title2.bold()).foregroundStyle(Theme.ink)
                 Text("曲线：\(model.selectedProfile.name) · 底部导航已锁定")
                     .font(.caption).foregroundStyle(Theme.muted)
@@ -396,6 +390,82 @@ struct ManualControlSheet: View {
     @State private var grindRPM: Int = 500
     @State private var confirmText: String? = nil
 
+    private var pressurePanel: some View {
+        VStack(spacing: 16) {
+            Text("手动定压萃取").font(.headline)
+            VStack(alignment: .leading) {
+                Text("时长：\(Int(manualSeconds)) 秒").font(.subheadline.bold())
+                Slider(value: $manualSeconds, in: 5...120, step: 1)
+            }
+            VStack(alignment: .leading) {
+                Text("压力：\(String(format: "%.1f", manualBar)) bar").font(.subheadline.bold())
+                Slider(value: $manualBar, in: 1...model.settings.maxAutoPressure, step: 0.2)
+            }
+            Button("开始定压萃取") {
+                confirmText = "将在咖啡机上以 \(String(format: "%.1f", manualBar)) bar 运行 \(Int(manualSeconds)) 秒"
+            }
+            .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName)).frame(maxWidth: .infinity)
+        }.cardStyle()
+    }
+
+    private var freePanel: some View {
+        VStack(spacing: 16) {
+            Text("自由变压 / 变流").font(.headline)
+            Picker("控制维度", selection: $freeMode) {
+                Text("压力优先 (bar)").tag(StagePriority.pressure)
+                Text("流量优先 (ml/s)").tag(StagePriority.flow)
+            }.pickerStyle(.segmented)
+            .onChange(of: freeMode) { m in freeTarget = m == .pressure ? 6.0 : 3.0 }
+            VStack(alignment: .leading) {
+                Text("目标值：\(String(format: "%.2f", freeTarget)) \(freeMode == .pressure ? "bar" : "ml/s")").font(.subheadline.bold())
+                Slider(value: $freeTarget, in: freeLower...freeUpper, step: 0.1) { editing in
+                    if !editing && machine.runStatus == .freeVariable {
+                        model.runAsyncAction("更新自由目标") { try await machine.updateFreeVariableTarget(mode: freeMode, target: freeTarget) }
+                    }
+                }
+            }
+            if machine.runStatus == .freeVariable {
+                Button("停止自由萃取") { model.runAsyncAction("停止") { try await machine.stopBrewing() } }
+                    .buttonStyle(.borderedProminent).tint(Theme.stopRed)
+            } else {
+                Button("启动自由模式") { model.runAsyncAction("自由模式启动") { try await machine.startFreeVariable(mode: freeMode, target: freeTarget) } }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName))
+                    .disabled(!machine.isConnected)
+            }
+        }.cardStyle()
+    }
+
+    private var freeLower: Double { 0.5 }
+    private var freeUpper: Double { freeMode == .pressure ? model.settings.maxAutoPressure : 7.0 }
+
+    private var grinderPanel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("研磨联动（磨豆机）").font(.headline)
+            if machine.connectedGrinderName != nil || machine.isMockMode {
+                Text("已连接磨豆机：\(machine.connectedGrinderName ?? "演示磨豆机")").font(.subheadline).foregroundStyle(Theme.muted)
+                VStack(alignment: .leading) {
+                    Text("研磨刻度：\(grindSize)（越小越细）").font(.subheadline.bold())
+                    Slider(value: Binding(get: { Double(grindSize) }, set: { grindSize = Int($0) }), in: 0...600, step: 5)
+                }
+                VStack(alignment: .leading) {
+                    Text("转速：\(grindRPM) RPM").font(.subheadline.bold())
+                    Slider(value: Binding(get: { Double(grindRPM) }, set: { grindRPM = Int($0) }), in: 200...1000, step: 50)
+                }
+                Button("研磨单份剂量") {
+                    model.runAsyncAction("研磨启动") { try await machine.runSingleDoseGrinder(size: grindSize, rpm: grindRPM) }
+                }
+                .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName))
+                .disabled(!machine.isMockMode && machine.grinderStanding == nil)
+                Text("真机要求磨豆机处于待机状态且桥接已连接。连接方法在「设置 → 咖啡机与安全保护」。")
+                    .font(.caption2).foregroundStyle(Theme.muted)
+            } else {
+                Text("尚未连接磨豆机").font(.subheadline).foregroundStyle(Theme.muted)
+                Button("去连接磨豆机") { model.runAsyncAction("开启磨豆机桥接") { try await machine.setGrinderBridgeEnabled(true) } }
+                    .buttonStyle(.bordered).tint(Theme.accent(model.settings.accentName))
+            }
+        }.cardStyle()
+    }
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
@@ -406,74 +476,9 @@ struct ManualControlSheet: View {
                 }
                 .pickerStyle(.segmented)
 
-                if tab == 0 {
-                    VStack(spacing: 16) {
-                        Text("手动定压萃取").font(.headline)
-                        VStack(alignment: .leading) {
-                            Text("时长：\(Int(manualSeconds)) 秒").font(.subheadline.bold())
-                            Slider(value: $manualSeconds, in: 5...120, step: 1)
-                        }
-                        VStack(alignment: .leading) {
-                            Text("压力：\(String(format: "%.1f", manualBar)) bar").font(.subheadline.bold())
-                            Slider(value: $manualBar, in: 1...model.settings.maxAutoPressure, step: 0.2)
-                        }
-                        Button("开始定压萃取") {
-                            confirmText = "将在咖啡机上以 \(String(format: "%.1f", manualBar)) bar 运行 \(Int(manualSeconds)) 秒"
-                        }
-                        .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName)).frame(maxWidth: .infinity)
-                    }.cardStyle()
-                } else if tab == 1 {
-                    VStack(spacing: 16) {
-                        Text("自由变压 / 变流").font(.headline)
-                        Picker("控制维度", selection: $freeMode) {
-                            Text("压力优先 (bar)").tag(StagePriority.pressure)
-                            Text("流量优先 (ml/s)").tag(StagePriority.flow)
-                        }.pickerStyle(.segmented)
-                        .onChange(of: freeMode) { m in freeTarget = m == .pressure ? 6.0 : 3.0 }
-                        VStack(alignment: .leading) {
-                            Text("目标值：\(String(format: "%.2f", freeTarget)) \((freeMode == .pressure ? "bar" : "ml/s"))").font(.subheadline.bold())
-                            Slider(value: $freeTarget, in: freeMode == .pressure ? 0.5...(model.settings.maxAutoPressure) : 0.5...7.0, step: 0.1) { _, editing in
-                                if !editing && machine.runStatus == .freeVariable {
-                                    model.runAsyncAction("更新自由目标") { try await machine.updateFreeVariableTarget(mode: freeMode, target: freeTarget) }
-                                }
-                            }
-                        }
-                        if machine.runStatus == .freeVariable {
-                            Button("停止自由萃取") { model.runAsyncAction("停止") { try await machine.stopBrewing() } }
-                                .buttonStyle(.borderedProminent).tint(Theme.stopRed)
-                        } else {
-                            Button("启动自由模式") { model.runAsyncAction("自由模式启动") { try await machine.startFreeVariable(mode: freeMode, target: freeTarget) } }
-                                .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName))
-                                .disabled(!machine.isConnected)
-                        }
-                    }.cardStyle()
-                } else {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("研磨联动（磨豆机）").font(.headline)
-                        if machine.connectedGrinderName != nil || machine.isMockMode {
-                            Text("已连接磨豆机：\(machine.connectedGrinderName ?? "演示磨豆机")").font(.subheadline).foregroundStyle(Theme.muted)
-                            VStack(alignment: .leading) {
-                                Text("研磨刻度：\(grindSize)（越小越细）").font(.subheadline.bold())
-                                Slider(value: Binding(get: { Double(grindSize) }, set: { grindSize = Int($0) }), in: 0...600, step: 5)
-                            }
-                            VStack(alignment: .leading) {
-                                Text("转速：\(grindRPM) RPM").font(.subheadline.bold())
-                                Slider(value: Binding(get: { Double(grindRPM) }, set: { grindRPM = Int($0) }), in: 200...1000, step: 50)
-                            }
-                            Button("研磨单份剂量") {
-                                model.runAsyncAction("研磨启动") { try await machine.runSingleDoseGrinder(size: grindSize, rpm: grindRPM) }
-                            }
-                            .buttonStyle(.borderedProminent).tint(Theme.accent(model.settings.accentName))
-                            .disabled(!machine.isMockMode && machine.grinderStanding == nil)
-                            Text("真机要求磨豆机处于待机状态（grinderStanding 可读）且桥接已连接。连接方法在「设置 → 磨豆机桥接」。")
-                                .font(.caption2).foregroundStyle(Theme.muted)
-                        } else {
-                            Text("尚未连接磨豆机").font(.subheadline).foregroundStyle(Theme.muted)
-                            Button("去连接磨豆机") { machine.setGrinderBridgeEnabled(true); machine.scanMachineGrinders() }
-                                .buttonStyle(.bordered).tint(Theme.accent(model.settings.accentName))
-                        }
-                    }.cardStyle()
-                }
+                if tab == 0 { pressurePanel }
+                else if tab == 1 { freePanel }
+                else { grinderPanel }
                 Spacer()
             }
             .padding(16)

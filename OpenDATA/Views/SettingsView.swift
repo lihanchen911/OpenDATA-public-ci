@@ -74,18 +74,18 @@ struct SettingsView: View {
 
                     Toggle("机身桥接电子秤", isOn: Binding(
                         get: { scaleBridgeOn },
-                        set: { v in scaleBridgeOn = v; machine.setScaleBridgeEnabled(v) }
+                        set: { v in scaleBridgeOn = v; model.runAsyncAction("桥接开关") { try await machine.setScaleBridgeEnabled(v) } }
                     ))
                     Toggle("机身桥接磨豆机", isOn: Binding(
                         get: { grinderBridgeOn },
-                        set: { v in grinderBridgeOn = v; machine.setGrinderBridgeEnabled(v) }
+                        set: { v in grinderBridgeOn = v; model.runAsyncAction("桥接开关") { try await machine.setGrinderBridgeEnabled(v) } }
                     ))
                     if !machine.foundGrinderNames.isEmpty {
                         ForEach(machine.foundGrinderNames, id: \.self) { name in
-                            HStack { Text(name).font(.caption); Spacer(); Button("连接") { machine.connectMachineScale(named: name) }.font(.caption).buttonStyle(.bordered) }
+                            HStack { Text(name).font(.caption); Spacer(); Button("连接") { model.runAsyncAction("连接磨豆机") { try await machine.connectMachineScale(named: name) } }.font(.caption).buttonStyle(.bordered) }
                         }
                     } else if grinderBridgeOn {
-                        Button("扫描磨豆机") { machine.scanMachineGrinders() }.font(.caption)
+                        Button("扫描磨豆机") { model.runAsyncAction("扫描磨豆机") { try await machine.scanMachineGrinders() } }.font(.caption)
                     }
                 } header: {
                     Label("咖啡机与安全保护", systemImage: "slider.horizontal.3").font(.subheadline.bold())

@@ -104,7 +104,7 @@ Platform binding overrides (OpenDATA iOS for Wendougee DATA-S):
 - Use bean_inventory and bean_detail for bean questions and propose_bean_entry for inventory drafts. Reply in Chinese (简体中文) unless user writes in another language.
 """.replacingOccurrences(of: "MAXP", with: "10.5")
 
-    static func fullSystemPrompt(app: AppModel) -> String {
+    @MainActor static func fullSystemPrompt(app: AppModel) -> String {
         systemPrompt + "\nCurrent session snapshot (informational only, stale data not authorization): current selected curve 「\(app.selectedProfile.name)」(\(app.selectedProfile.id.uuidString)), saved curves count \(app.allProfiles.count), shot records count \(app.shots.count), bean batches count \(app.beanBatches.count)."
     }
 }

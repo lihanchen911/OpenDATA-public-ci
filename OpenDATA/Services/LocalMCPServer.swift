@@ -208,12 +208,15 @@ final class LocalMCPServer: ObservableObject {
         case "tools/list":
             let toolValues: [JSONValue]
             if let provider = toolsProvider {
-                toolValues = provider().compactMap { dict in
-                    guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return nil }
-                    return try? JSONValue.parse(data)
+                var parsed: [JSONValue] = []
+                for dict in provider() {
+                    if let data = try? JSONSerialization.data(withJSONObject: dict), let v = try? JSONValue.parse(data) {
+                        parsed.append(v)
+                    }
                 }
+                toolValues = parsed
             } else {
-                toolValues = OpenDATAITools.toolSummaryJSON()
+                if case .array(let arr) = OpenDATAITools.toolSummaryJSON() { toolValues = arr } else { toolValues = [] }
             }
             sendJSONData(connection: conn, id: id, status: 200, data: MCPProtocolCodec.success(id: request.id ?? .null, result: .object(["tools": .array(toolValues)])))
         case "tools/call":

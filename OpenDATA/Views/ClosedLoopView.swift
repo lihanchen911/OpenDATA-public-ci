@@ -33,10 +33,10 @@ private struct ClosedLoopBody: View {
                     Picker("自主等级", selection: $cl.autonomy) {
                         Text("L1 建议").tag(AutonomyLevel.l1Suggest)
                         Text("L2 半自动").tag(AutonomyLevel.l2SemiAuto)
-                        Text("L3 全自动").tag(AutonomyLevel.l3Auto)
+                        Text("L3 全自动").tag(AutonomyLevel.l3SupervisedBatch)
                     }.pickerStyle(.segmented)
                     Text(cl.autonomy.detail).font(.caption).foregroundStyle(Theme.muted)
-                    if cl.autonomy == .l3Auto {
+                    if cl.autonomy == .l3SupervisedBatch {
                         Text("L3 会在门禁全部通过、秤桥或直连秤在线且回读校验成功时自动进入倒计时开萃；请严格遵守批次上限并在场看护。")
                             .font(.caption2).foregroundStyle(Theme.dangerRed)
                     }

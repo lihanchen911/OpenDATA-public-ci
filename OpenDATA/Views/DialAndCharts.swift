@@ -137,7 +137,7 @@ struct BoilerTemperatureDial: View {
         let steps = 120
         for s in 0...steps {
             let ang = 148.0 + 244.0 * Double(s) / Double(steps)
-            let p = arcPoint(CGFloat(ang), r)
+            let p = arcPoint(CGFloat(ang), radius: r)
             if s == 0 { track.move(to: p) } else { track.addLine(to: p) }
         }
         ctx.stroke(track, with: .color(trackColor), style: StrokeStyle(lineWidth: d * 0.026, lineCap: .round))
@@ -149,7 +149,7 @@ struct BoilerTemperatureDial: View {
             let n = max(2, Int(Double(steps) * Double(f)))
             for s in 0...n {
                 let ang = 148.0 + 244.0 * Double(f) * Double(s) / Double(n)
-                let p = arcPoint(CGFloat(ang), r)
+                let p = arcPoint(CGFloat(ang), radius: r)
                 if s == 0 { active.move(to: p) } else { active.addLine(to: p) }
             }
             ctx.stroke(active, with: .color(arcColor), style: StrokeStyle(lineWidth: d * 0.026, lineCap: .round))
@@ -224,41 +224,41 @@ struct StageSparkline: View {
     var useFlow: Bool = false
     var height: CGFloat = 34
 
+    private func buildPath(w: CGFloat, h: CGFloat) -> Path {
+        let stages = profile.stages
+        let total = max(1.0, stages.reduce(0.0) { $0 + Double($1.duration + (stages.last?.id == $1.id ? 0 : $1.waitAfter)) })
+        let vals = stages.map { useFlow ? $0.flow : ($0.priority == .pressure ? $0.pressure : $0.flow) }
+        let maxV = max(vals.max() ?? 1, 1)
+        var p = Path()
+        var x = 0.0
+        let baseline = h - 3
+        p.move(to: CGPoint(x: 2, y: baseline))
+        for (idx, st) in stages.enumerated() {
+            let dur = Double(st.duration)
+            let x2 = 2 + (w - 4) * CGFloat(x / total)
+            let x3 = 2 + (w - 4) * CGFloat((x + dur) / total)
+            let val = useFlow ? st.flow : (st.priority == .pressure ? st.pressure : st.flow)
+            let y = baseline - (h - 8) * CGFloat(max(0, val) / maxV)
+            p.addLine(to: CGPoint(x: x2, y: baseline))
+            p.addLine(to: CGPoint(x: x2, y: y))
+            p.addLine(to: CGPoint(x: x3, y: y))
+            x += dur
+            if idx < stages.count - 1 && st.waitAfter > 0 {
+                x += Double(st.waitAfter)
+                let xw = 2 + (w - 4) * CGFloat(x / total)
+                p.addLine(to: CGPoint(x: xw, y: baseline))
+            }
+        }
+        p.addLine(to: CGPoint(x: w - 2, y: baseline))
+        return p
+    }
+
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = min(geo.size.height, height)
-            let stages = profile.stages
-            let total = max(1.0, stages.reduce(0.0) { $0 + Double($1.duration + (stages.last?.id == $1.id ? 0 : $1.waitAfter)) })
-            let maxV: Double = {
-                let vals = stages.map { useFlow ? $1.flow : ($1.priority == .pressure ? $1.pressure : $1.flow) }
-                let m = vals.max() ?? 1
-                return m > 0 ? m : 1
-            }()
-            var p = Path()
-            var x = 0.0
-            let baseline = h - 3
-            p.move(to: CGPoint(x: 2, y: baseline))
-            for (idx, s) in stages.enumerated() {
-                let dur = Double(s.duration)
-                let x2 = 2 + (w - 4) * CGFloat(x / total)
-                let x3 = 2 + (w - 4) * CGFloat((x + dur) / total)
-                let val = useFlow ? s.flow : (s.priority == .pressure ? s.pressure : s.flow)
-                let y = baseline - (h - 8) * CGFloat(max(0, val) / maxV)
-                p.addLine(to: CGPoint(x: x2, y: baseline))
-                p.addLine(to: CGPoint(x: x2, y: y))
-                p.addLine(to: CGPoint(x: x3, y: y))
-                x += dur
-                if idx < stages.count - 1 && s.waitAfter > 0 {
-                    x += Double(s.waitAfter)
-                    let xw = 2 + (w - 4) * CGFloat(x / total)
-                    p.addLine(to: CGPoint(x: xw, y: baseline))
-                }
-            }
-            p.addLine(to: CGPoint(x: w - 2, y: baseline))
+            let path = buildPath(w: geo.size.width, h: min(geo.size.height, height))
             ZStack {
-                p.fill(color.opacity(0.08))
-                p.stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                path.fill(color.opacity(0.08))
+                path.stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
         }
         .frame(height: height)
@@ -310,8 +310,8 @@ struct StageTargetChart: View {
                     grid.addLine(to: CGPoint(x: leftPad + plotW, y: y))
                     ctx.stroke(grid, with: .color(Theme.chartGrid), lineWidth: 1)
                     let label = Text(g == 0 ? "0" : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v))
-                        .font(.system(size: 10)).foregroundStyle(Theme.chartAxis)
-                    ctx.draw(label, at: CGPoint(x: leftPad / 2, y: y))
+                        .font(.system(size: 10)).foregroundColor(Theme.chartAxis)
+                    ctx.draw(ctx.resolve(label),  at: CGPoint(x: leftPad / 2, y: y))
                 }
 
                 let segW = plotW / CGFloat(stages.count)
@@ -329,10 +329,10 @@ struct StageTargetChart: View {
                     ctx.fill(Path(ellipseIn: dotRect), with: .color(barColor))
                     let barLabel = Text(String(format: "%.1f %@", v, flowMode ? "" : "bar"))
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(barColor)
-                    ctx.draw(barLabel, at: CGPoint(x: (x1 + x2) / 2 + 4, y: y - 11))
+                    ctx.draw(ctx.resolve(barLabel),  at: CGPoint(x: (x1 + x2) / 2 + 4, y: y - 11))
                     let xLabel = Text("阶段 \(i + 1)")
                         .font(.system(size: 10)).foregroundStyle(Theme.muted)
-                    ctx.draw(xLabel, at: CGPoint(x: (leftPad + segW * CGFloat(i) + leftPad + segW * CGFloat(i + 1)) / 2, y: size.height - 9))
+                    ctx.draw(ctx.resolve(xLabel),  at: CGPoint(x: (leftPad + segW * CGFloat(i) + leftPad + segW * CGFloat(i + 1)) / 2, y: size.height - 9))
                 }
             }
             .frame(height: height)
@@ -387,18 +387,18 @@ struct CurveChartView: View {
                         let y = yBar(b)
                         var g = Path(); g.move(to: CGPoint(x: leftPad, y: y)); g.addLine(to: CGPoint(x: leftPad + pw, y: y))
                         ctx.stroke(g, with: .color(Theme.chartGrid), lineWidth: 1)
-                        ctx.draw(Text("\(Int(b))").font(.system(size: 9)).foregroundStyle(Theme.chartAxis), at: CGPoint(x: leftPad - 13, y: y))
+                        ctx.draw(ctx.resolve(Text("\(Int(b))").font(.system(size: 9)).foregroundColor(Theme.chartAxis)),  at: CGPoint(x: leftPad - 13, y: y))
                     }
                     if showWeight {
                         for f in [0.0, 0.5, 1.0] {
                             let y = yBar(12 * f)
-                            ctx.draw(Text("\(Int(maxWeight * f))").font(.system(size: 9)).foregroundStyle(Theme.weightOrange),
+                            ctx.draw(ctx.resolve(Text("\(Int(maxWeight * f))").font(.system(size: 9)).foregroundColor(Theme.weightOrange)),
                                      at: CGPoint(x: leftPad + pw + 12, y: y))
                         }
                     }
                     for frac in [0.0, 0.5, 1.0] {
                         let tx = leftPad + pw * frac
-                        ctx.draw(Text("\(Int(maxTime * frac))s").font(.system(size: 9)).foregroundStyle(Theme.chartAxis), at: CGPoint(x: tx, y: h - 8))
+                        ctx.draw(ctx.resolve(Text("\(Int(maxTime * frac))s").font(.system(size: 9)).foregroundColor(Theme.chartAxis)),  at: CGPoint(x: tx, y: h - 8))
                     }
                 }
 

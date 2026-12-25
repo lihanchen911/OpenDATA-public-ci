@@ -57,7 +57,7 @@ struct ScaleView: View {
                         Text("咖啡机桥接电子秤（走机器寄存器）").font(.headline)
                         Text("若电子秤已绑在 DATA-S 机身上，可让手机直接读取机器桥接读数：").font(.caption).foregroundStyle(Theme.muted)
                         HStack {
-                            Button("扫描机身附近秤") { machine.scanMachineScales() }.buttonStyle(.bordered).tint(accent.accent)
+                            Button("扫描机身附近秤") { model.runAsyncAction("扫描秤") { try await machine.scanMachineScales() } }.buttonStyle(.bordered).tint(accent.accent)
                             if !machine.foundScaleNames.isEmpty {
                                 Text("找到 \(machine.foundScaleNames.count) 个").font(.caption).foregroundStyle(Theme.muted)
                             }
@@ -66,11 +66,11 @@ struct ScaleView: View {
                             HStack {
                                 Text(name).font(.subheadline)
                                 Spacer()
-                                Button("通过咖啡机连接") { machine.connectMachineScale(named: name) }.font(.caption).buttonStyle(.bordered)
+                                Button("通过咖啡机连接") { model.runAsyncAction("连接秤") { try await machine.connectMachineScale(named: name) } }.font(.caption).buttonStyle(.bordered)
                             }
                         }
                         if machine.connectedScaleName != nil {
-                            Button("断开机身桥秤") { machine.disconnectMachineScale() }.font(.caption).foregroundStyle(Theme.dangerRed)
+                            Button("断开机身桥秤") { model.runAsyncAction("断开秤") { try await machine.disconnectMachineScale() } }.font(.caption).foregroundStyle(Theme.dangerRed)
                         }
                         Picker("液重寄存器来源", selection: $model.settings.weightSource) {
                             ForEach(WeightRegisterSource.allCases, id: \.self) { src in Text(src.label).tag(src) }

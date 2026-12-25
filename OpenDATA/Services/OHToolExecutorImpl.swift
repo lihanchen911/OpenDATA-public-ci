@@ -275,7 +275,7 @@ extension AppModel {
                   let shot = shots.first(where: { $0.id == uuid }) else {
                 return OHToolOutcome(text: ohEncode(["error": "shot_not_found"]))
             }
-            return OHToolOutcome(text: ohEncode(["shotId": sid, "aiReview": shot.aiReview.isEmpty ? NSNull() : shot.aiReview]))
+            return OHToolOutcome(text: ohEncode(["shotId": sid, "aiReview": (shot.aiReview.isEmpty ? NSNull() as Any : shot.aiReview as Any)]))
         case "list_recent_events":
             let limit = min(max(ohArgInt(args, "limit", 20), 1), 50)
             return OHToolOutcome(text: ohEncode(["events": Array(eventLog.prefix(limit))]))
