@@ -267,51 +267,68 @@ struct StageSparkline: View {
 
 /// Horizontal segment target chart matching OpenHOYI curve-library-v2 right panel.
 struct StageTargetChart: View {
+    @Environment(\.colorScheme) private var scheme
     var profile: BrewProfile
-    var accent: Color = Theme.accent("classic")
+    var accent: Color? = nil
     var height: CGFloat = 190
+    var showsFootnote: Bool = true
     @State private var flowMode: Bool = false
 
+    init(profile: BrewProfile, accent: Color? = nil, height: CGFloat = 190, showsFootnote: Bool = true) {
+        self.profile = profile
+        self.accent = accent
+        self.height = height
+        self.showsFootnote = showsFootnote
+    }
+
     var body: some View {
+        let gridColor = scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.10)
+        let axisColor = Theme.studioMuted(scheme)
+        let barColorBase = accent ?? Theme.studioPrimary(scheme)
+
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 8) {
                 Text(flowMode ? "流量 / ml/s" : "压力 / bar")
-                    .font(.caption).foregroundStyle(Theme.muted)
-                Spacer()
+                    .font(.caption).foregroundStyle(axisColor)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
                 Picker("", selection: $flowMode) {
                     Text("压力").tag(false)
                     Text("流量").tag(true)
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 132)
+                .frame(width: 124)
             }
+            .frame(maxWidth: .infinity)
+
             Canvas { ctx, size in
                 let leftPad: CGFloat = 30
                 let bottomPad: CGFloat = 24
                 let topPad: CGFloat = 20
-                let plotW = size.width - leftPad - 6
-                let plotH = size.height - bottomPad - topPad
+                let plotW = max(0, size.width - leftPad - 8)
+                let plotH = max(0, size.height - bottomPad - topPad)
                 let stages = profile.stages
-                guard !stages.isEmpty else { return }
+                guard !stages.isEmpty, size.width > 40, size.height > 40 else { return }
 
                 let vals: [Double] = stages.map { s in
                     if flowMode { return s.priority == .flow ? s.flow : 0 }
                     return s.priority == .pressure ? s.pressure : 0
                 }
                 let rawMax = max(vals.max() ?? 0, flowMode ? 6 : 12)
-                let yMax = ceil(rawMax / 3.0) * 3.0
+                let yMax = max(0.1, ceil(rawMax / 3.0) * 3.0)
 
-                // horizontal grid lines
+                // horizontal grid lines (subtle in both light & dark STUDIO)
                 for g in 0...4 {
                     let v = yMax * Double(g) / 4.0
                     let y = topPad + plotH * (1 - CGFloat(g) / 4.0)
                     var grid = Path()
                     grid.move(to: CGPoint(x: leftPad, y: y))
                     grid.addLine(to: CGPoint(x: leftPad + plotW, y: y))
-                    ctx.stroke(grid, with: .color(Theme.chartGrid), lineWidth: 1)
+                    ctx.stroke(grid, with: .color(gridColor), lineWidth: 1)
                     let label = Text(g == 0 ? "0" : String(format: v.truncatingRemainder(dividingBy: 1) == 0 ? "%.0f" : "%.1f", v))
-                        .font(.system(size: 10)).foregroundColor(Theme.chartAxis)
-                    ctx.draw(ctx.resolve(label),  at: CGPoint(x: leftPad / 2, y: y))
+                        .font(.system(size: 10)).foregroundColor(axisColor)
+                    ctx.draw(ctx.resolve(label), at: CGPoint(x: leftPad / 2, y: y))
                 }
 
                 let segW = plotW / CGFloat(stages.count)
@@ -323,22 +340,28 @@ struct StageTargetChart: View {
                     var seg = Path()
                     seg.move(to: CGPoint(x: x1, y: y))
                     seg.addLine(to: CGPoint(x: x2, y: y))
-                    let barColor: Color = flowMode ? Theme.waterGreen : accent
+                    let barColor: Color = flowMode ? (scheme == .dark ? Color(hex: 0x34C79A) : Theme.waterGreen) : barColorBase
                     ctx.stroke(seg, with: .color(barColor), style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     let dotRect = CGRect(x: x2 - 4, y: y - 4, width: 8, height: 8)
                     ctx.fill(Path(ellipseIn: dotRect), with: .color(barColor))
-                    let barLabel = Text(String(format: "%.1f %@", v, flowMode ? "" : "bar"))
-                        .font(.system(size: 11, weight: .semibold)).foregroundColor(barColor)
-                    ctx.draw(ctx.resolve(barLabel),  at: CGPoint(x: (x1 + x2) / 2 + 4, y: y - 11))
+                    let barLabel = Text(String(format: "%.1f%@", v, flowMode ? "ml/s" : " bar"))
+                        .font(.system(size: 10.5, weight: .semibold)).foregroundColor(barColor)
+                    ctx.draw(ctx.resolve(barLabel), at: CGPoint(x: (x1 + x2) / 2 + 4, y: y - 11))
                     let xLabel = Text("阶段 \(i + 1)")
-                        .font(.system(size: 10)).foregroundColor(Theme.muted)
-                    ctx.draw(ctx.resolve(xLabel),  at: CGPoint(x: (leftPad + segW * CGFloat(i) + leftPad + segW * CGFloat(i + 1)) / 2, y: size.height - 9))
+                        .font(.system(size: 10)).foregroundColor(axisColor)
+                    ctx.draw(ctx.resolve(xLabel), at: CGPoint(x: (leftPad + segW * CGFloat(i) + leftPad + segW * CGFloat(i + 1)) / 2, y: size.height - 9))
                 }
             }
+            .frame(maxWidth: .infinity)
             .frame(height: height)
-            Text("阶段目标示意，不代表实际时间走势。")
-                .font(.caption2).foregroundStyle(Theme.muted)
+
+            if showsFootnote {
+                Text("阶段目标示意，不代表实际时间走势。")
+                    .font(.caption2).foregroundStyle(axisColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

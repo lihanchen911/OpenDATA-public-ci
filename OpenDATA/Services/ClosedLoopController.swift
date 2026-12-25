@@ -151,7 +151,7 @@ final class ClosedLoopController: ObservableObject {
         }
         isBusy = true
         defer { isBusy = false }
-        statusMessage = preferAI && app?.ai.hasAPIKey == true ? "DeepSeek 正在按豆子信息设计首杯基线…" : "本地萃取模型正在生成首杯基线…"
+        statusMessage = preferAI && app?.ai.hasAPIKey == true ? "AI 正在按豆子信息设计首杯基线…" : "本地萃取模型正在生成首杯基线…"
 
         let initial = await makeInitialAdjustment()
         guard token == runToken else { return }
@@ -411,7 +411,7 @@ final class ClosedLoopController: ObservableObject {
         var adjustment: TuningAdjustment
         var usedFallbackNote = ""
         if preferAI && app.ai.hasAPIKey {
-            statusMessage = "DeepSeek 正在结合口味标签和采样曲线设计下一杯…"
+            statusMessage = "AI 正在结合口味标签和采样曲线设计下一杯…"
             do {
                 adjustment = try await app.ai.proposeClosedLoopAI(input: bean, current: baseProfile,
                                                                    lastShot: lastShot, feedback: feedback,

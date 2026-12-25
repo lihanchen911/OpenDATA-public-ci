@@ -67,6 +67,8 @@ struct BrewPreparationSheet: View {
                         }
                         StageTargetChart(profile: profile, accent: Theme.studioPrimary(scheme), height: 150)
                     }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .studioCardStyle(scheme: scheme)
 
                     VStack(alignment: .leading, spacing: 8) {
@@ -505,7 +507,7 @@ struct ExtractionRunningView: View {
                     .font(.caption.bold()).foregroundColor(Theme.studioPrimary(scheme))
             }
             if reviewText.isEmpty && !isReviewLoading {
-                Text(completedShot == nil ? "未关联到完整采样归档（短杯或外部手动启动），可在「历史」查看记录。" : "尚未生成 AI 评价（可在设置填入 DeepSeek API Key 后自动复盘）。")
+                Text(completedShot == nil ? "未关联到完整采样归档（短杯或外部手动启动），可在「历史」查看记录。" : "尚未生成 AI 评价（可在设置填入 AI 服务商 API Key 后自动复盘）。")
                     .font(.caption).foregroundColor(Theme.studioMuted(scheme))
             } else {
                 Text(reviewText).font(.subheadline).foregroundColor(Theme.studioInk(scheme)).lineLimit(10)

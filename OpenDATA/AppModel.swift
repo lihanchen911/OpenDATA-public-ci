@@ -472,18 +472,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func testAIConnection() async {
-        guard !isActionBusy else { return }
+    @discardableResult
+    func testAIConnection() async -> String {
+        guard !isActionBusy else { return "当前有任务执行中，请稍后再测试" }
         isActionBusy = true
         defer { isActionBusy = false }
+        let providerName = settings.aiProviderShortTitle
         do {
-            let reply = try await OpenAICompatibleClient.chat(apiKey: ai.getAPIKey(), baseURL: settings.deepseekBaseURL,
-                                                               model: settings.deepseekModel,
+            let reply = try await OpenAICompatibleClient.chat(apiKey: ai.getAPIKey(), baseURL: settings.aiBaseURL,
+                                                               model: settings.aiModel, protocolKind: settings.aiProtocolKind,
                                                                initialMessages: [["role": "user", "content": "测试连接，请只回复四个字：连接正常。"]],
                                                                tools: nil, timeout: 30)
-            showToast("AI 连接成功：\(String(reply.prefix(40)))")
+            let msg = "\(providerName) 连接成功：\(String(reply.prefix(40)))"
+            showToast(msg)
+            return msg
         } catch {
-            showToast("AI 连接失败：\(error.localizedDescription)")
+            let msg = "\(providerName) 连接失败：\(error.localizedDescription)"
+            showToast(msg)
+            return msg
         }
     }
 

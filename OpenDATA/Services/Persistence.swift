@@ -82,6 +82,8 @@ struct AppSettings: Codable {
     var appearanceMode: String = "system"
     var deepseekBaseURL: String = "https://api.deepseek.com"
     var deepseekModel: String = "deepseek-chat"
+    var aiProviderID: String = "deepseek"
+    var aiEndpoints: [String: AIEndpointConfig] = [:]
     var autoReviewAfterShot: Bool = false
     var mcpPort: Int = 18765
     var strictReadback: Bool = true
@@ -108,9 +110,43 @@ struct AppSettings: Codable {
 
     init() {}
 
+    var aiPreset: AIProviderPreset { AIProviderCatalog.preset(for: aiProviderID) }
+    var aiProviderShortTitle: String { aiPreset.shortTitle }
+
+    private var activeAIEndpoint: AIEndpointConfig {
+        aiEndpoints[aiProviderID] ?? AIEndpointConfig.fromPreset(aiPreset)
+    }
+
+    var aiBaseURL: String {
+        get { activeAIEndpoint.baseURL }
+        set {
+            var ep = activeAIEndpoint
+            ep.baseURL = newValue
+            aiEndpoints[aiProviderID] = ep
+        }
+    }
+
+    var aiModel: String {
+        get { activeAIEndpoint.model }
+        set {
+            var ep = activeAIEndpoint
+            ep.model = newValue
+            aiEndpoints[aiProviderID] = ep
+        }
+    }
+
+    var aiProtocolKind: String {
+        get { activeAIEndpoint.protocolKind }
+        set {
+            var ep = activeAIEndpoint
+            ep.protocolKind = newValue
+            aiEndpoints[aiProviderID] = ep
+        }
+    }
+
     enum CodingKeys: String, CodingKey {
         case isMockMode, autoReconnect, lastPeripheralID, weightSource, profileFormatOverride
-        case accentName, appearanceMode, deepseekBaseURL, deepseekModel, autoReviewAfterShot
+        case accentName, appearanceMode, deepseekBaseURL, deepseekModel, aiProviderID, aiEndpoints, autoReviewAfterShot
         case mcpPort, strictReadback, maxAutoPressure, brewTempTolerance, preDripCompensation
         case volumeCeilingMl, defaultAutonomyRaw, beanInput, favorites
         case showBeansInNav, showScaleInNav, presetSlots, recentProfileIDs, preparedDoseG, activeBeanIDString
@@ -130,6 +166,13 @@ struct AppSettings: Codable {
         appearanceMode = try c.decodeIfPresent(String.self, forKey: .appearanceMode) ?? d.appearanceMode
         deepseekBaseURL = try c.decodeIfPresent(String.self, forKey: .deepseekBaseURL) ?? d.deepseekBaseURL
         deepseekModel = try c.decodeIfPresent(String.self, forKey: .deepseekModel) ?? d.deepseekModel
+        let rawProviderID = try c.decodeIfPresent(String.self, forKey: .aiProviderID) ?? d.aiProviderID
+        aiProviderID = AIProviderCatalog.isValidProviderID(rawProviderID) ? rawProviderID : AIProviderCatalog.defaultProviderID
+        var loadedAIEndpoints = try c.decodeIfPresent([String: AIEndpointConfig].self, forKey: .aiEndpoints) ?? [:]
+        if loadedAIEndpoints["deepseek"] == nil {
+            loadedAIEndpoints["deepseek"] = AIEndpointConfig(baseURL: deepseekBaseURL, model: deepseekModel, protocolKind: "openai")
+        }
+        aiEndpoints = loadedAIEndpoints
         autoReviewAfterShot = try c.decodeIfPresent(Bool.self, forKey: .autoReviewAfterShot) ?? d.autoReviewAfterShot
         mcpPort = try c.decodeIfPresent(Int.self, forKey: .mcpPort) ?? d.mcpPort
         strictReadback = try c.decodeIfPresent(Bool.self, forKey: .strictReadback) ?? d.strictReadback

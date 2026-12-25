@@ -2,18 +2,18 @@
 
 基于 [boolean93/openhoyi](https://github.com/boolean93/openhoyi)（GPL-2.0-only）默认 **STUDIO**（xBloom/Braun 风格）界面移植并适配温豆季 DATA-S 的 iOS App（SwiftUI，未签名 IPA）。
 
-## 当前版本 v0.3.3
-- **v0.3.3 横屏布局与 HOYI 风主图重构（对应 IMG_2311 反馈）**：
-  - 主图改为 DATA-S **3/4 侧视立体高清透明产品图**（黑机侧面 `DATA` 字、胡桃木手柄、压力表、曲线斜屏齐全，纯透明无白底/灰框，体块饱满像 HOYI 原版），`data_machine` 全局统一替换（含首页、引导页与连接面板）。
-  - 首页 Hero 还原 OpenHOYI `MachineHomeView.createMachineHero` STUDIO 原版 VStack：左上 `DATA` 徽标 + 中间自适应大图（重量占比 1）+ 底部居中 `DATA.AI ↗` 胶囊 + 径向渐变光晕，右上角叠放「今日豆单」按钮，文字与机器图不再互相叠压。
-  - 横屏首页按原版 `HomeFragment` + `HomeViewportBudget` 重排：
-    - 预设 A–D **移到 Hero+锅炉整行下方通铺**（`quickRow` 在 `boilerRow` 外），不再塞在右栏导致左下大片黑空白。
-    - 右栏改为「双锅炉并排 + 下方 `机器模式` 控制条」在可用高度内**垂直居中**（`Gravity.CENTER_VERTICAL` 语义），容器撑满视口高度（等价 `isFillViewport`），底部预设条靠底，放不下时仍可滚动。
-    - `机器模式` 条绑定 DATA-S **真实自由变压 / 变流**（`变压/变流` STUDIO 胶囊分段选择 + `启动/停止` 胶囊按钮，复用 `startFreeVariable` / `stopBrewing`；绝不写 HOYI 拉杆机 `0x80/0x40` 硬件位）。
-    - 横屏锅炉卡参数按原版 `StudioBoilerPanel` compactLandscape 对齐（点阵 pitch 3.9、边距 8/12、步进钮 38×40、圆角 14、深色模式步进钮无边框），目标温度完整不截断。
-    - 预设卡还原原版 STUDIO 两行结构（上行 20pt 莫兰迪字母块 + 右侧「预设 X」小字，下行独立曲线名），单行通铺 4 张，名字完整显示不再省略号。
-  - 左轨导航按 `TaskNavigationView` STUDIO compactStudioRail 重排：改为**横向胶囊**（18pt 图标 + 6pt 间距 + 14pt 文字，高 48pt，999 全圆角，选中白底深字），间距按 `phoneLandscapeRailNavGapDp` 公式分配（上限 8pt）；底部改为原版单张 `compactSummaryCard` 汇总卡（显示咖啡机状态与电子秤电量），**点卡片弹出「设备连接」面板**可直接连接/断开咖啡机、电子秤与设备设置。
-- **BOOKOO 秤连接修复（v0.3.2 已真机验证连通）**：`CBUUID` 对象比较 + `canonicalBLEUUID` 规范化修复 16 位 UUID 短串匹配失败，全服务特征收齐统一匹配、`isNotifying` 就绪、初始化相对间隔 500/500/1000ms、`withResponse` 串行写入、18s 超时与配对/弱信号提示；电子秤页全 STUDIO 配色。
+## 当前版本 v0.3.4
+- **多 AI 服务商与自定义 Key（不再绑定 DeepSeek）**：
+  - 内置 9 家预设 + 自定义接口：DeepSeek、豆包（火山方舟）、Kimi（月之暗面）、智谱 GLM、通义千问（阿里云百炼）、OpenAI、Claude（Anthropic 原生）、Gemini（Google 官方 OpenAI 兼容端点）、硅基流动 SiliconFlow，以及「自定义接口」。
+  - **双协议支持**：OpenAI 兼容 `/chat/completions`（Bearer 认证）与 Anthropic 原生 `/v1/messages`（`x-api-key` + `anthropic-version: 2023-06-01`），Anthropic 自动完成 system 分离、工具定义 `input_schema` 转换、连续 `tool_result` 合并进单个 user 消息、`tool_use` ↔ `tool_calls` 转换与角色交替规整（纯函数位于 Core `AIProviders.swift`，附 `AIProviderTests` 单测）。
+  - **每家独立记忆 Key 与端点**：每个服务商的 API Key 分开存 iOS 钥匙串（`ai.apikey.<id>`，旧 `deepseek.apikey` 自动兼容读取不丢 Key），Base URL / 模型 / 协议各自独立记忆；切换服务商立即换用该家的 Key，「已存 Key 的服务商」胶囊可一键切换。
+  - 常用模型胶囊一键选 + 模型框自由手填（支持火山方舟 `ep-...` 接入点 ID 或任意新模型名），API Base URL 可改；「接口协议」也可手动在 OpenAI 兼容 / Anthropic Claude 间切换；提供各家官方 Key 管理页快捷链接。
+  - 400 参数自动降级：遇到模型不支持 `response_format` / `temperature` / `tool_choice` 时自动去掉该参数重试（不再丢失工具列表）；AI 闭环调参 JSON 提取支持截取首个 `{...}` 容错代码块与前后说明文字。AI 身份统一为 **DATA.AI**（系统提示词、聊天页、设置、提案来源 `DATA.AI`）。
+- **App 图标去 HOYI 改 Open DATA**：`AppIcon.png` 重绘为与原版同款 Helvetica 系黑底白字字标（上方 `Open`、下方粗体 `DATA`），RGB 无透明通道 1024×1024；桌面显示名保持 `OpenDATA`，「关于」版本号同步 0.3.4。
+- **压力/流量曲线卡片修复（IMG_2312）**：
+  - 补齐卡片内边距（详情卡 `top 14 / 左右 14 / bottom 12`，萃取前摘要卡 `padding 14`），标题、轴标签、右上角分段器不再贴边或顶出卡片右边框。
+  - 去掉重复的「阶段目标示意，不代表实际时间走势。」（组件内保留一份，编辑器页需追加互斥说明时传 `showsFootnote: false`）。
+  - 图表容器与图例行补 `maxWidth: .infinity`；网格线改为深浅色自适应细灰线（深色下不再刺眼亮白），刻度与说明文字统一 `studioMuted`，流量标签补齐 `ml/s` 单位。
 
 ## 云端编译与下载
 - 分支：`main`；GitHub Actions workflow：`Build unsigned IPA (Xcode 26 / macOS 15)`（`.github/workflows/build-ios.yml`）

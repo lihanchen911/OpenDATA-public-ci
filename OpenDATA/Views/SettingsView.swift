@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var apiKeyInput = ""
     @State private var testingAI = false
     @State private var aiTestResult = ""
+    @State private var aiConfiguredIDs: Set<String> = []
     @State private var mcpEnabled = UserDefaults.standard.bool(forKey: "mcpEnabled")
     @State private var scaleBridgeOn = false
     @State private var grinderBridgeOn = false
@@ -92,35 +93,150 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    SecureField("输入 DeepSeek API Key（sk-...）", text: $apiKeyInput)
-                    HStack {
-                        Button("保存 Key") {
-                            model.ai.saveAPIKey(apiKeyInput)
-                            apiKeyInput = ""
-                            model.showToast("DeepSeek API Key 已保存到钥匙串")
-                        }.buttonStyle(.bordered).tint(Theme.accent(model.settings.accentName))
-                        Button(model.ai.hasAPIKey ? "清除 Key" : "未设置 Key") {
-                            if model.ai.hasAPIKey { model.ai.saveAPIKey(""); model.showToast("已清除 API Key") }
-                        }.buttonStyle(.bordered)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("AI 服务商", selection: $model.settings.aiProviderID) {
+                            ForEach(AIProviderCatalog.presets) { p in
+                                Text(p.title).tag(p.id)
+                            }
+                        }
+                        .onChange(of: model.settings.aiProviderID) { _ in
+                            aiKeyInput = ""
+                            aiTestResult = ""
+                            model.ai.refreshKeyState()
+                            refreshAIKeyStatus()
+                        }
+                        Text(model.settings.aiPreset.note)
+                            .font(.caption2).foregroundStyle(Theme.muted)
                     }
-                    HStack {
-                        Button(testingAI ? "测试中…" : "测试连接") {
-                            if !apiKeyInput.isEmpty { model.ai.saveAPIKey(apiKeyInput); apiKeyInput = "" }
-                            testingAI = true; aiTestResult = ""
-                            Task { await model.testAIConnection(); testingAI = false }
-                        }.disabled(testingAI)
-                        if model.toastText != nil && !testingAI { Text(model.toastText ?? "").font(.caption2).foregroundStyle(Theme.muted).lineLimit(1) }
+
+                    if !aiConfiguredIDs.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("已存 Key 的服务商（点击直接切换）").font(.caption).foregroundStyle(Theme.muted)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(AIProviderCatalog.presets) { p in
+                                        if aiConfiguredIDs.contains(p.id) {
+                                            let isCur = model.settings.aiProviderID == p.id
+                                            Button {
+                                                model.settings.aiProviderID = p.id
+                                                aiKeyInput = ""
+                                                aiTestResult = ""
+                                                model.ai.refreshKeyState()
+                                            } label: {
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: isCur ? "checkmark.circle.fill" : "key.fill").font(.caption2)
+                                                    Text(p.shortTitle).font(.caption)
+                                                }
+                                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                                .background(isCur ? accentTint.opacity(0.14) : Color.clear)
+                                                .foregroundColor(isCur ? accentTint : Color.primary)
+                                                .clipShape(Capsule())
+                                                .overlay(Capsule().stroke(isCur ? accentTint : Color.gray.opacity(0.3), lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Picker("模型", selection: $model.settings.deepseekModel) {
-                        Text("deepseek-chat（V3/V4 对话）").tag("deepseek-chat")
-                        Text("deepseek-reasoner").tag("deepseek-reasoner")
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("接口协议", selection: $model.settings.aiProtocolKind) {
+                            Text("OpenAI 兼容").tag("openai")
+                            Text("Anthropic Claude").tag("anthropic")
+                        }
+                        .pickerStyle(.segmented)
+                        SecureField(model.settings.aiPreset.keyPlaceholder, text: $aiKeyInput)
+                            .autocapitalization(.none).disableAutocorrection(true)
+                        HStack(spacing: 10) {
+                            Button("保存 Key") {
+                                if aiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    model.showToast("请先输入要保存的 API Key")
+                                } else {
+                                    model.ai.saveAPIKey(aiKeyInput)
+                                    aiKeyInput = ""
+                                    refreshAIKeyStatus()
+                                    model.showToast("\(model.settings.aiProviderShortTitle) API Key 已保存到钥匙串")
+                                }
+                            }.buttonStyle(.bordered).tint(accentTint)
+                            if model.ai.hasAPIKey {
+                                Button("清除") {
+                                    model.ai.saveAPIKey("")
+                                    refreshAIKeyStatus()
+                                    model.showToast("已清除当前服务商 Key")
+                                }.buttonStyle(.bordered)
+                            }
+                            Spacer(minLength: 0)
+                            Text(model.ai.hasAPIKey ? "当前 Key 已保存" : "当前未存 Key")
+                                .font(.caption2)
+                                .foregroundColor(model.ai.hasAPIKey ? Theme.readyGreen : Theme.muted)
+                        }
                     }
-                    TextField("API Base URL", text: $model.settings.deepseekBaseURL).keyboardType(.URL).autocapitalization(.none)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        TextField("API Base URL（自定义可改）", text: $model.settings.aiBaseURL, prompt: Text("https://api.example.com/v1"))
+                            .keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
+                            .font(.callout.monospaced())
+                        TextField("模型名称（可手填模型 ID 或 ep-接入点）", text: $model.settings.aiModel, prompt: Text("例如 deepseek-chat"))
+                            .autocapitalization(.none).disableAutocorrection(true)
+                            .font(.callout.monospaced())
+                        if !model.settings.aiPreset.models.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(model.settings.aiPreset.models, id: \.self) { m in
+                                        let selected = model.settings.aiModel == m
+                                        Button {
+                                            model.settings.aiModel = m
+                                        } label: {
+                                            Text(m)
+                                                .font(.caption2.monospaced())
+                                                .padding(.horizontal, 9).padding(.vertical, 6)
+                                                .background(selected ? accentTint : Color.gray.opacity(0.12))
+                                                .foregroundColor(selected ? Color.white : Color.primary)
+                                                .clipShape(Capsule())
+                                        }.buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 12) {
+                            Button(testingAI ? "测试中…" : "测试连接") {
+                                if !aiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                    model.ai.saveAPIKey(aiKeyInput)
+                                    aiKeyInput = ""
+                                    refreshAIKeyStatus()
+                                }
+                                testingAI = true
+                                aiTestResult = ""
+                                Task { @MainActor in
+                                    let r = await model.testAIConnection()
+                                    aiTestResult = r
+                                    testingAI = false
+                                }
+                            }
+                            .disabled(testingAI)
+                            .buttonStyle(.bordered)
+                            if !model.settings.aiPreset.helpURL.isEmpty, let helpURL = URL(string: model.settings.aiPreset.helpURL) {
+                                Link("获取 / 管理 Key ↗", destination: helpURL).font(.caption)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        if !aiTestResult.isEmpty {
+                            Text(aiTestResult)
+                                .font(.caption2)
+                                .foregroundColor(aiTestResult.contains("连接成功") ? Theme.readyGreen : Theme.dangerRed)
+                        }
+                    }
+
                     Toggle("萃取完成后自动请求 AI 复盘（需已配置 Key）", isOn: $model.settings.autoReviewAfterShot)
-                    Text("隐私说明：开启 AI 后，你的提问、相关曲线文档、所选历史采样摘要会发送至 DeepSeek 服务器；不会自动把聊天记录写入机器。DeepSeek Key 保存在本机 iOS 钥匙串中。")
+                    Text("隐私说明：开启 AI 后，你的提问、相关曲线文档、所选历史采样摘要会发送至你选择的 \(model.settings.aiPreset.title) 服务器；不会自动把聊天记录写入机器。各服务商的 Key 按服务商分开保存在本机 iOS 钥匙串中。")
                         .font(.caption2).foregroundStyle(Theme.muted)
                 } header: {
-                    Label("AI 助手（HOYI.AI）", systemImage: "sparkles").font(.subheadline.bold())
+                    Label("AI 助手（DATA.AI）", systemImage: "sparkles").font(.subheadline.bold())
                 }
 
                 Section {
@@ -171,7 +287,7 @@ struct SettingsView: View {
                     HStack {
                         Text("版本").font(.subheadline)
                         Spacer()
-                        Text("0.3.1 (温豆季 DATA × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
+                        Text("0.3.4 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
                     }
                     Text("本 App 基于 OpenHOYI（GPL-2.0-only）的界面、图标、表盘、提示词与工具/权限架构移植并适配温豆季 DATA-S，非 OpenHOYI 或温豆季官方出品。协议实现参考公开开源社区资料，尚未经你的真机全面回归，请先使用演示模式和小粉量测试。")
                         .font(.caption2).foregroundStyle(Theme.muted)
@@ -185,7 +301,20 @@ struct SettingsView: View {
                 mcpEnabled = UserDefaults.standard.bool(forKey: "mcpEnabled")
                 scaleBridgeOn = (machine.integrationFlags & 0x04) != 0
                 grinderBridgeOn = (machine.integrationFlags & 0x03) != 0
+                ai.app = model
+                model.ai.refreshKeyState()
+                refreshAIKeyStatus()
             }
         }
+    }
+
+    private var accentTint: Color { Theme.accent(model.settings.accentName) }
+
+    private func refreshAIKeyStatus() {
+        var ids = Set<String>()
+        for p in AIProviderCatalog.presets where model.ai.hasAPIKey(for: p.id) {
+            ids.insert(p.id)
+        }
+        aiConfiguredIDs = ids
     }
 }

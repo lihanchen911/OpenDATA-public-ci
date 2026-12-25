@@ -32,7 +32,7 @@ struct BeansView: View {
                     if sortedBatches.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("豆仓还是空的").font(.headline)
-                            Text("手动添加豆袋信息，或让 HOYI.AI 帮你整理豆袋文字生成入库草稿（不会未经确认自动入库）。")
+                            Text("手动添加豆袋信息，或让 DATA.AI 帮你整理豆袋文字生成入库草稿（不会未经确认自动入库）。")
                                 .font(.caption).foregroundStyle(Theme.muted)
                             Button("让 AI 整理豆袋入库草稿") { model.presentAIChat(prompt: OHAIPolicy.templates[0].prompt) }
                                 .font(.caption.bold()).buttonStyle(.bordered).tint(accent.accent)

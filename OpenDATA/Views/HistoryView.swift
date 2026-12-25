@@ -147,7 +147,7 @@ struct ShotDetailView: View {
                             if !s.aiReview.isEmpty {
                                 Text(s.aiReview).font(.subheadline).foregroundStyle(Theme.ink)
                             } else {
-                                Text(model.ai.hasAPIKey ? "点击右上角生成 AI 复盘，模型将读取这一杯的精确采样曲线。" : "在「设置 → AI 助手」填入 DeepSeek API Key 后可用 AI 复盘。")
+                                Text(model.ai.hasAPIKey ? "点击右上角生成 AI 复盘，模型将读取这一杯的精确采样曲线。" : "在「设置 → AI 助手」选择服务商并填入 API Key 后可用 AI 复盘。")
                                     .font(.caption).foregroundStyle(Theme.muted)
                             }
                             HStack(spacing: 10) {

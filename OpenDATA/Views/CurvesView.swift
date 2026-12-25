@@ -440,8 +440,8 @@ struct CurveDetailView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("压力/流量曲线").font(.system(size: 14, weight: .medium)).foregroundColor(Theme.studioMuted(scheme))
                         StageTargetChart(profile: p, accent: Theme.studioPrimary(scheme), height: 165)
-                        Text("阶段目标示意，不代表实际时间走势。").font(.caption2).foregroundColor(Theme.studioMuted(scheme))
                     }
+                    .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .studioCardStyle(scheme: scheme)
                     .padding(.top, 14)
@@ -637,7 +637,7 @@ struct ProfileEditorView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("阶段目标总览").font(.headline)
-                    StageTargetChart(profile: draft, height: 170)
+                    StageTargetChart(profile: draft, accent: Theme.studioPrimary(scheme), height: 170, showsFootnote: false)
                     Text("阶段目标示意，不代表实际时间走势。压力优先与流量优先互斥。").font(.caption2).foregroundStyle(Theme.muted)
                 }
                 .cardStyle()
@@ -806,7 +806,7 @@ struct ProposalInboxView: View {
                     Spacer()
                     Image(systemName: "tray").font(.system(size: 44)).foregroundStyle(Theme.muted)
                     Text("暂无待确认的提案").font(.headline).foregroundStyle(Theme.ink)
-                    Text("HOYI.AI 或 Open MCP 生成的曲线、豆子入库、复盘草稿都会先进入这里，只有你确认并原生保存后才会生效。")
+                    Text("DATA.AI 或 Open MCP 生成的曲线、豆子入库、复盘草稿都会先进入这里，只有你确认并原生保存后才会生效。")
                         .font(.caption).foregroundStyle(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 32)
                     Spacer()
                 }

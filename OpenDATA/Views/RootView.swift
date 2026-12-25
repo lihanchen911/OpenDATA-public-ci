@@ -597,7 +597,7 @@ struct OnboardingView: View {
                 Text("温豆季 DATA-S · Studio 极简界面").font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("DATA.AI（DeepSeek）与 Open MCP 只能读取状态、生成提案，绝不直接启动机器。", systemImage: "sparkles")
+                    Label("DATA.AI 与 Open MCP 只能读取状态、生成提案，绝不直接启动机器。", systemImage: "sparkles")
                     Label("所有提案只在你打开原生编辑器并手动点「保存」后入库；下发咖啡机需你确认并校验回执。", systemImage: "hand.raised")
                     Label("萃取页底部导航锁定，红色「立即停止」键无需二次确认；离开萃取页后首页底部仍保留停止键。", systemImage: "exclamationmark.triangle")
                     Label("第三方协议依据公开开源社区整理，尚未在你的 DATA-S 真机全面验证，首次建议先跑演示模式或空载小水量测试。", systemImage: "checkmark.shield")

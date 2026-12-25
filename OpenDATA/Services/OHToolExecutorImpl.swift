@@ -200,7 +200,7 @@ extension AppModel {
                 let reason = (args["reason"] as? String) ?? p.notes
                 let prop = InboxProposal(kind: .curve, title: "曲线提案：\(p.name)",
                                          summary: "\(p.brewTempC)°C · 目标 \(Int(p.finishValue))\(p.finishKind == .weight ? "g" : "mL") · \(p.stages.count) 阶段" + (reason.isEmpty ? "" : " · " + String(reason.prefix(40))),
-                                         source: "HOYI.AI", profile: p)
+                                         source: "DATA.AI", profile: p)
                 enqueueProposal(prop)
                 return OHToolOutcome(text: ohEncode([
                     "status": "awaiting_editor", "saved": false, "proposalId": prop.id.uuidString, "draftName": p.name,
@@ -216,7 +216,7 @@ extension AppModel {
             }
             let prop = InboxProposal(kind: .beanEntry, title: "豆子入库草稿：\(bean.name)",
                                      summary: "\(bean.roastLevel) · \(bean.process.isEmpty ? "处理法未填" : bean.process) · \(Int(bean.remainingGrams))g",
-                                     source: "HOYI.AI", bean: bean)
+                                     source: "DATA.AI", bean: bean)
             enqueueProposal(prop)
             return OHToolOutcome(text: ohEncode(["status": "awaiting_form", "saved": false, "proposalId": prop.id.uuidString,
                                                 "message": "入库草稿已生成，需用户点开草稿表单并确认保存后才写入豆仓。"]), beanProposal: prop)
@@ -230,7 +230,7 @@ extension AppModel {
             let rating = min(max(ohArgInt(args, "rating", 0), 0), 5)
             let tags = (args["tasteTags"] as? [String]) ?? []
             let prop = InboxProposal(kind: .brewReview, title: "复盘笔记草稿：\(shot.profileName)",
-                                     summary: String(review.prefix(60)), source: "HOYI.AI", shotID: uuid,
+                                     summary: String(review.prefix(60)), source: "DATA.AI", shotID: uuid,
                                      reviewText: review, reviewRating: rating, reviewTags: tags)
             enqueueProposal(prop)
             return OHToolOutcome(text: ohEncode(["status": "awaiting_form", "saved": false, "proposalId": prop.id.uuidString,

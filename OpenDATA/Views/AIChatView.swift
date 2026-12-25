@@ -109,7 +109,7 @@ struct AIChatView: View {
             VStack(alignment: .leading, spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 20).fill(accent.accent).frame(width: 64, height: 64)
-                    Text("H").font(.title.bold()).foregroundStyle(.white)
+                    Text("AI").font(.title.bold()).foregroundStyle(.white)
                 }
                 Text("我是你的咖啡师调参搭档").font(.title2.bold())
                 Text("可以帮你查看 DATA-S 实时状态与 A–D 预设、推荐曲线库中的曲线、复盘某一杯的采样曲线，或生成曲线、豆子入库、口味复盘草稿。\n\n重要边界：我不会替你保存曲线、修改豆仓或启动咖啡机。提案卡只会打开预填好的原生编辑器，由你亲自点保存确认。")
@@ -117,8 +117,8 @@ struct AIChatView: View {
 
                 if !ai.hasAPIKey {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("尚未配置 DeepSeek API Key").font(.subheadline.bold())
-                        Text("填入 Key 后即可对话；也可直接浏览上面的模板查看提示词格式。").font(.caption).foregroundStyle(Theme.muted)
+                        Text("尚未配置 AI 服务商 API Key").font(.subheadline.bold())
+                        Text("到「设置 → AI 助手」选择服务商并填入 Key 后即可对话；也可直接浏览上面的模板查看提示词格式。").font(.caption).foregroundStyle(Theme.muted)
                     }.cardStyle()
                 }
 
@@ -151,7 +151,7 @@ struct AIChatView: View {
                 .disabled(ai.isSending || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(8).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border, lineWidth: 1))
-            Text("DeepSeek 对话内容仅在你主动提问时发送 · 工具调用最多 16 次/轮").font(.caption2).foregroundStyle(Theme.muted)
+            Text("对话内容仅在你主动提问时发送至所选 AI 服务商 · 工具调用最多 16 次/轮").font(.caption2).foregroundStyle(Theme.muted)
         }.padding(.horizontal, 12).padding(.vertical, 8).background(Color(hex: 0xF2F2EF))
     }
 
