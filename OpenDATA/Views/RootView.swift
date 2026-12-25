@@ -103,6 +103,14 @@ struct RootView: View {
             }
         }
         .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-uiTestSkipOnboarding") {
+                UserDefaults.standard.set(true, forKey: "opendata.oh.onboarded")
+            }
+            if ProcessInfo.processInfo.arguments.contains("-uiTestEnableMock") {
+                UserDefaults.standard.set(true, forKey: "opendata.oh.onboarded")
+                model.settings.isMockMode = true
+                machine.setMockMode(true)
+            }
             model.bootstrapOnAppear()
             showOnboarding = !UserDefaults.standard.bool(forKey: "opendata.oh.onboarded")
         }

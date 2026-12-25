@@ -2,15 +2,15 @@ name: OpenDATA
 options:
   bundleIdPrefix: io.opendata
   deploymentTarget:
-    iOS: "16.0"
+    iOS: '16.0'
   createIntermediateGroups: true
 settings:
   base:
-    SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "12"
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
-    CLANG_ENABLE_MODULES: YES
+    SWIFT_VERSION: '5.0'
+    MARKETING_VERSION: 0.4.0
+    CURRENT_PROJECT_VERSION: '12'
+    IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+    CLANG_ENABLE_MODULES: true
 packages:
   OpenDATACore:
     path: .
@@ -18,29 +18,47 @@ targets:
   OpenDATA:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: '16.0'
     sources:
-      - path: OpenDATA
-        excludes:
-          - "Info.plist"
+    - path: OpenDATA
+      excludes:
+      - Info.plist
     settings:
       base:
         PRODUCT_NAME: OpenDATA
         PRODUCT_BUNDLE_IDENTIFIER: io.opendata.mobile
         INFOPLIST_FILE: OpenDATA/Info.plist
-        TARGETED_DEVICE_FAMILY: "1,2"
+        TARGETED_DEVICE_FAMILY: 1,2
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ENABLE_PREVIEWS: YES
-        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_PREVIEWS: true
+        GENERATE_INFOPLIST_FILE: false
     dependencies:
-      - package: OpenDATACore
-        product: OpenDATACore
+    - package: OpenDATACore
+      product: OpenDATACore
+  OpenDATAUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+    - path: UITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.opendata.uitests
+        GENERATE_INFOPLIST_FILE: true
+        TEST_TARGET_NAME: OpenDATA
+    dependencies:
+    - target: OpenDATA
 schemes:
   OpenDATA:
     build:
       targets:
         OpenDATA: all
+        OpenDATAUITests:
+        - test
     run:
       config: Debug
     archive:
       config: Release
+    test:
+      config: Debug
+      targets:
+      - OpenDATAUITests

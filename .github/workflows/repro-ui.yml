@@ -1,0 +1,130 @@
+name: Repro Curve UI (debug branch only)
+on:
+  push:
+    branches: ['debug/curve-bench']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uitest:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode and xcodegen
+        run: |
+          if [ -d /Applications/Xcode_26.1.1.app ]; then
+            TARGET=/Applications/Xcode_26.1.1.app
+          else
+            TARGET=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v beta | sort -V | tail -1)
+            if [ -z "$TARGET" ]; then TARGET=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1); fi
+          fi
+          echo "Using $TARGET"
+          sudo xcode-select -s "$TARGET/Contents/Developer"
+          xcodebuild -version
+          swift --version
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Run Core SwiftPM unit tests
+        run: |
+          mkdir -p build
+          set +e
+          swift test > build/core_tests.log 2>&1
+          echo "SWIFT_TEST_EXIT=$?" >> build/core_tests.log
+          tail -n 40 build/core_tests.log
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          xcodebuild -list -project OpenDATA.xcodeproj
+
+      - name: Boot iPhone simulator (dark mode)
+        run: |
+          SIM_UDID=$(python3 -c '
+          import json, subprocess
+          d = json.loads(subprocess.check_output(["xcrun","simctl","list","devices","available","-j"]))
+          devs = []
+          for rt, arr in d["devices"].items():
+              if "iOS" not in rt: continue
+              for x in arr:
+                  if x.get("isAvailable") and "iPhone" in x.get("name",""):
+                      devs.append((rt, x["name"], x["udid"]))
+          devs.sort(key=lambda t: t[0], reverse=True)
+          pick = None
+          for rt, name, udid in devs:
+              if name in ("iPhone 16 Pro", "iPhone 16", "iPhone 17 Pro"):
+                  pick = (rt, name, udid); break
+          if not pick: pick = devs[0]
+          print(pick[2])
+          import sys; print("Picked:", pick, file=sys.stderr)
+          ')
+          echo "SIM_UDID=$SIM_UDID" >> $GITHUB_ENV
+          echo "Selected simulator: $SIM_UDID"
+          xcrun simctl boot $SIM_UDID || true
+          xcrun simctl bootstatus $SIM_UDID -b
+          xcrun simctl ui $SIM_UDID appearance dark
+          xcrun simctl status_bar $SIM_UDID override --time "9:41" --batteryState charged --batteryLevel 100 || true
+
+      - name: Run XCUITest
+        run: |
+          mkdir -p build
+          set +e
+          xcodebuild test \
+            -project OpenDATA.xcodeproj \
+            -scheme OpenDATA \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/DerivedData \
+            -only-testing:OpenDATAUITests \
+            > build/uitest.log 2>&1
+          echo "xcodebuild test exit code: $?"
+          grep -E "error:|warning: .*never used|Test Case|failed|passed" build/uitest.log | head -n 120 || true
+          tail -n 40 build/uitest.log
+
+      - name: Extract screenshots from NSLog chunks
+        run: |
+          mkdir -p build/screenshots
+          python3 - << 'PY'
+          import re, base64, pathlib
+          log = pathlib.Path("build/uitest.log").read_text(errors="ignore")
+          chunks = re.findall(r"IMGCHUNK\|([A-Za-z0-9_]+)\|(\d+)\|([A-Za-z0-9+/=]+)", log)
+          groups = {}
+          for name, idx, part in chunks:
+              groups.setdefault(name, {})[int(idx)] = part
+          print("Found screenshot groups:", {k: len(v) for k, v in groups.items()})
+          for name, mp in groups.items():
+              ordered = "".join(mp[i] for i in sorted(mp.keys()))
+              try:
+                  data = base64.b64decode(ordered)
+                  assert data[:2] == b"\xff\xd8", f"bad jpeg header for {name}"
+                  p = pathlib.Path("build/screenshots") / f"{name}.jpg"
+                  p.write_bytes(data)
+                  print("Saved", p, len(data), "bytes")
+              except Exception as e:
+                  print("Error assembling", name, e)
+          # Extract compiler errors explicitly into a standalone file
+          errs = [l for l in log.splitlines() if "error:" in l]
+          pathlib.Path("build/screenshots/compile_errors.txt").write_text("\n".join(errs[:200]))
+          interesting = [l for l in log.splitlines() if any(k in l for k in ("TAP_", "SHOT_SAVED", "LAUNCHED", "TEST01 DONE", "TEST02 DONE", "DETAIL ", "NAV curves"))]
+          pathlib.Path("build/screenshots/action_logs.txt").write_text("\n".join(interesting[:300]))
+          PY
+          ls -la build/screenshots || true
+
+      - name: Upload repro screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: curve-repro-results
+          path: |
+            build/screenshots/*
+            build/uitest.log
+            build/core_tests.log
+          if-no-files-found: ignore
+          retention-days: 3
