@@ -328,10 +328,10 @@ struct StageTargetChart: View {
                     let dotRect = CGRect(x: x2 - 4, y: y - 4, width: 8, height: 8)
                     ctx.fill(Path(ellipseIn: dotRect), with: .color(barColor))
                     let barLabel = Text(String(format: "%.1f %@", v, flowMode ? "" : "bar"))
-                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(barColor)
+                        .font(.system(size: 11, weight: .semibold)).foregroundColor(barColor)
                     ctx.draw(ctx.resolve(barLabel),  at: CGPoint(x: (x1 + x2) / 2 + 4, y: y - 11))
                     let xLabel = Text("阶段 \(i + 1)")
-                        .font(.system(size: 10)).foregroundStyle(Theme.muted)
+                        .font(.system(size: 10)).foregroundColor(Theme.muted)
                     ctx.draw(ctx.resolve(xLabel),  at: CGPoint(x: (leftPad + segW * CGFloat(i) + leftPad + segW * CGFloat(i + 1)) / 2, y: size.height - 9))
                 }
             }

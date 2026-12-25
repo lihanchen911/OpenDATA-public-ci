@@ -59,7 +59,7 @@ private struct ClosedLoopBody: View {
                     TextField("目标口感（如：甜感突出、低酸均衡）", text: $cl.bean.styleGoal).textFieldStyle(.roundedBorder)
                     TextField("当前研磨参考", text: $cl.bean.grindNote).textFieldStyle(.roundedBorder)
                     Stepper("本批最多杯数：\(cl.batchSize)", value: $cl.batchSize, in: 1...10)
-                    HStack { Text("杯间倒计时（秒）").font(.subheadline); Spacer(); Stepper("", value: $cl.interShotCountdown, in: 60...600, step: 30).labelsVisibility(.hidden) }
+                    HStack { Text("杯间倒计时（秒）").font(.subheadline); Spacer(); Stepper("", value: $cl.interShotCountdown, in: 60...600, step: 30) }
                     Text("安全硬上限：\(Int(cl.hardMaxShotSeconds))s · 秤源：\(cl.scaleSourceDescription)").font(.caption2).foregroundStyle(Theme.muted)
                     Toggle("优先使用 DeepSeek AI 生成调参（无 Key 自动回退本地确定性算法）", isOn: $cl.preferAI).font(.caption).tint(accent.accent)
                 }.cardStyle()
