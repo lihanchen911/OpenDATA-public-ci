@@ -122,16 +122,39 @@ public struct BookooSample: Equatable, Sendable {
     public let batteryPercent: Int?
 }
 
+/// CoreBluetooth 对 16 位标准蓝牙 UUID 的 `uuidString` 返回 4 位短串（如 "FF12" / "0FFE"），
+/// 与协议定义的 36 位字符串直接比较会永远不相等。统一规范化为 36 位小写字符串。
+public func canonicalBLEUUID(_ raw: String) -> String {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if s.count == 4, UInt32(s, radix: 16) != nil {
+        return "0000\(s)-0000-1000-8000-00805f9b34fb"
+    }
+    if s.count == 8, UInt32(s, radix: 16) != nil {
+        return "\(s)-0000-1000-8000-00805f9b34fb"
+    }
+    return s
+}
+
 public enum BookooCodec {
     public static let serviceUUID = "00000ffe-0000-1000-8000-00805f9b34fb"
     public static let notifyUUID = "0000ff11-0000-1000-8000-00805f9b34fb"
     public static let writeUUID = "0000ff12-0000-1000-8000-00805f9b34fb"
 
+    /// 与 OpenHOYI BookooScaleProtocolAdapter 一致的绝对触发时刻（ms）
     public static let initialization: [(delayMs: Int, data: Data)] = [
         (500, Data(hexString: "030A02000308")!),
         (1000, Data(hexString: "030A0300141E")!),
         (2000, Data(hexString: "030A08010000")!)
     ]
+    /// 相对上一条指令的间隔（ms）：500ms 后发第 1 条，再等 500ms 第 2 条，再等 1000ms 第 3 条
+    public static var initializationIntervals: [Int] {
+        var prev = 0
+        return initialization.map { item in
+            let delta = max(0, item.delayMs - prev)
+            prev = item.delayMs
+            return delta
+        }
+    }
     public static let tare = Data(hexString: "030A01000008")!
 
     public static func decode(_ data: Data) -> BookooSample? {
@@ -153,7 +176,7 @@ public enum BookooCodec {
 public enum DirectScaleClassifier {
     public static func classify(name: String, serviceUUIDs: [String], manufacturerData: Data?) -> DirectScaleKind? {
         let n = name.lowercased()
-        let services = Set(serviceUUIDs.map { $0.lowercased() })
+        let services = Set(serviceUUIDs.map { canonicalBLEUUID($0) })
         if n.contains("bookoo") { return .bookoo }
         if services.contains(BookooCodec.serviceUUID) { return .bookoo }
 

@@ -139,16 +139,17 @@ struct RootView: View {
                             }
                             destination = item
                         } label: {
-                            VStack(spacing: 2) {
-                                StudioNavIcon(dest: item, color: tint).frame(width: 20, height: 20)
+                            VStack(spacing: compact ? 2 : 3) {
+                                StudioNavIcon(dest: item, color: tint).frame(width: compact ? 18 : 20, height: compact ? 18 : 20)
                                 Text(item.label)
                                     .font(.system(size: compact ? 10 : 11, weight: isActive ? .bold : .medium))
                                     .foregroundColor(tint)
+                                    .lineLimit(1)
                             }
                             .frame(maxWidth: .infinity)
-                            .frame(minHeight: compact ? 42 : 48)
+                            .frame(minHeight: compact ? 38 : 48)
                             .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
                                     .fill(isActive ? Theme.shellInk(scheme) : Color.clear)
                             )
                             .contentShape(Rectangle())
@@ -158,12 +159,13 @@ struct RootView: View {
                 }
                 .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
             }
+            .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
 
             // shellStatus in RAIL: compact vertical machine & scale cards at bottom of rail
-            VStack(spacing: 6) {
-                railMachineCard
-                railScaleCard
+            VStack(spacing: compact ? 5 : 6) {
+                railMachineCard(compact: compact)
+                railScaleCard(compact: compact)
             }
             .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
         }
@@ -175,80 +177,84 @@ struct RootView: View {
         }
     }
 
-    private var railMachineCard: some View {
-        let brewOn = machine.config.brewBoilerEnabled
-        let dotColor: Color = machine.isConnected && machine.isReady ? Theme.readyGreen : (machine.isConnected ? Color.orange : Theme.studioMuted(scheme))
-        let statusText: String = !machine.isConnected ? "未连接" : (machine.isReady ? (brewOn ? "待机" : "休眠") : "连接中")
-        return VStack(spacing: 4) {
-            Button { destination = .settings } label: {
-                HStack(spacing: 4) {
+    // 左轨底部状态卡：标题行（点+名称）→ 独立状态行 → 整宽操作按钮行，杜绝状态字与按钮挤一行
+    private func railDeviceCard(title: String, dotColor: Color, status: String,
+                                buttonTitle: String, compact: Bool = false,
+                                onTapTitle: @escaping () -> Void,
+                                onAction: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 2 : 3) {
+            Button(action: onTapTitle) {
+                HStack(spacing: 5) {
                     Circle().fill(dotColor).frame(width: 6, height: 6)
-                    Text("咖啡机").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme)).lineLimit(1)
+                    Text(title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(Theme.shellInk(scheme))
+                        .lineLimit(1)
                     Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            Text(statusText).font(.system(size: 10)).foregroundColor(Theme.studioMuted(scheme)).lineLimit(1)
-            if machine.isConnected {
-                Button {
-                    model.runAsyncAction("切换锅炉加热") {
-                        try await machine.setBoiler(brewEnabled: !brewOn, steamEnabled: brewOn ? false : nil)
-                    }
-                } label: {
-                    Text(brewOn ? "休眠" : "唤醒")
-                        .font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme))
-                        .frame(maxWidth: .infinity).frame(height: 28)
-                        .background(Theme.actionIdleBg(scheme)).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button { showMachineConnect = true } label: {
-                    Text("连接")
-                        .font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme))
-                        .frame(maxWidth: .infinity).frame(height: 28)
-                        .background(Theme.actionIdleBg(scheme)).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
+
+            Text(status)
+                .font(.system(size: compact ? 9 : 10))
+                .foregroundColor(Theme.studioMuted(scheme))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 11)
+
+            Button(action: onAction) {
+                Text(buttonTitle)
+                    .font(.system(size: compact ? 10 : 11, weight: .medium))
+                    .foregroundColor(Theme.shellInk(scheme))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: compact ? 22 : 25)
+                    .background(Theme.actionIdleBg(scheme))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
+            .buttonStyle(.plain)
         }
-        .padding(7)
+        .padding(compact ? 6 : 7)
         .background(Theme.studioCard(scheme))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private var railScaleCard: some View {
+    private func railMachineCard(compact: Bool = false) -> some View {
+        let brewOn = machine.config.brewBoilerEnabled
+        let dotColor: Color = machine.isConnected && machine.isReady ? Theme.readyGreen : (machine.isConnected ? Color.orange : Theme.studioMuted(scheme))
+        let statusText: String = !machine.isConnected ? "未连接" : (machine.isReady ? (brewOn ? "待机加热" : "已休眠") : "连接中")
+        let btnTitle: String = machine.isConnected ? (brewOn ? "休眠" : "唤醒") : "连接"
+        return railDeviceCard(title: "咖啡机", dotColor: dotColor, status: statusText, buttonTitle: btnTitle, compact: compact, onTapTitle: {
+            destination = .settings
+        }, onAction: {
+            if machine.isConnected {
+                model.runAsyncAction("切换锅炉加热") {
+                    try await machine.setBoiler(brewEnabled: !brewOn, steamEnabled: brewOn ? false : nil)
+                }
+            } else {
+                showMachineConnect = true
+            }
+        })
+    }
+
+    private func railScaleCard(compact: Bool = false) -> some View {
         let scaleBridgeOn = (machine.integrationFlags & 0x04) != 0
         let scaleOn = scale.isConnected || scaleBridgeOn || scale.isDemoScale
-        let statusText: String = scale.isDemoScale ? "演示秤" : (scale.isConnected ? "已连接" : (scaleBridgeOn ? "桥接" : "未连接"))
-        return VStack(spacing: 4) {
-            Button { destination = .scale } label: {
-                HStack(spacing: 4) {
-                    Circle().fill(scaleOn ? Theme.readyGreen : Theme.studioMuted(scheme)).frame(width: 6, height: 6)
-                    Text("电子秤").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme)).lineLimit(1)
-                    Spacer(minLength: 0)
+        let statusText: String = scale.isDemoScale ? "演示秤已连" : (scale.isConnected ? "已连接" : (scaleBridgeOn ? "机身桥接" : "未连接"))
+        return railDeviceCard(title: "电子秤", dotColor: scaleOn ? Theme.readyGreen : Theme.studioMuted(scheme), status: statusText,
+                              buttonTitle: scaleOn ? "断开" : "连接", compact: compact, onTapTitle: {
+            destination = .scale
+        }, onAction: {
+            if scaleOn {
+                if scale.isConnected || scale.isDemoScale { scale.disconnect() }
+                if scaleBridgeOn && machine.isConnected {
+                    model.runAsyncAction("断开桥接秤") { try await machine.disconnectMachineScale() }
                 }
+            } else {
+                destination = .scale
+                scale.startScan()
             }
-            .buttonStyle(.plain)
-            HStack {
-                Text(statusText).font(.system(size: 10)).foregroundColor(Theme.studioMuted(scheme)).lineLimit(1)
-                Spacer(minLength: 0)
-                Button(scaleOn ? "断开" : "连接") {
-                    if scaleOn {
-                        if scale.isConnected || scale.isDemoScale { scale.disconnect() }
-                        if scaleBridgeOn && machine.isConnected {
-                            model.runAsyncAction("断开桥接秤") { try await machine.disconnectMachineScale() }
-                        }
-                    } else {
-                        destination = .scale
-                        scale.startScan()
-                    }
-                }
-                .font(.system(size: 10, weight: .medium)).foregroundColor(Theme.shellInk(scheme))
-            }
-        }
-        .padding(7)
-        .background(Theme.studioCard(scheme))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        })
     }
 
     // MARK: TaskShellStatusView (BOTTOM mode: two horizontal card groups)

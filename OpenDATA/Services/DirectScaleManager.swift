@@ -22,8 +22,16 @@ private final class ScaleBLETransport: NSObject, CBCentralManagerDelegate, CBPer
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var active: CBPeripheral?
     private var writeChar: CBCharacteristic?
+    private var notifyChar: CBCharacteristic?
     private var pendingWrites: [Data] = []
-    private var kind: DirectScaleKind = .timemoreESP
+    private var writeInFlight = false
+    private var kind: DirectScaleKind = .bookoo
+    private var pendingServices = 0
+    private var notifyEnabled = false
+    private var readyEmitted = false
+    private var manualDisconnect = false
+    private var connectInProgress = false
+    private var diagnosticUUIDs: [String] = []
 
     override init() {
         super.init()
@@ -38,42 +46,108 @@ private final class ScaleBLETransport: NSObject, CBCentralManagerDelegate, CBPer
         central.scanForPeripherals(withServices: nil, options: nil)
     }
 
-    func stopScan() { if central.isScanning { central.stopScan() } }
+    func stopScan() {
+        if central.isScanning { central.stopScan() }
+    }
+
+    private func resetSessionState() {
+        writeChar = nil
+        notifyChar = nil
+        pendingWrites.removeAll()
+        writeInFlight = false
+        pendingServices = 0
+        notifyEnabled = false
+        readyEmitted = false
+        connectInProgress = false
+        diagnosticUUIDs.removeAll(keepingCapacity: true)
+    }
 
     func connect(candidate: DirectScaleCandidate) {
-        guard central.state == .poweredOn else { onError?("蓝牙未就绪"); return }
+        guard central.state == .poweredOn else { onError?("蓝牙未开启或权限受限"); return }
         guard let p = peripherals[candidate.id] ?? central.retrievePeripherals(withIdentifiers: [candidate.id]).first else {
-            onError?("找不到该电子秤，请重新扫描"); return
+            onError?("找不到该电子秤，请点右上角「扫描」后重试")
+            return
         }
+        manualDisconnect = false
         stopScan()
-        if let active { central.cancelPeripheralConnection(active) }
+        if let old = active {
+            old.delegate = nil
+            central.cancelPeripheralConnection(old)
+        }
+        resetSessionState()
         kind = candidate.kind
+        connectInProgress = true
         active = p
         p.delegate = self
         central.connect(p, options: nil)
     }
 
     func disconnect() {
+        manualDisconnect = true
         stopScan()
-        if let active { central.cancelPeripheralConnection(active) }
+        if let p = active {
+            p.delegate = nil
+            central.cancelPeripheralConnection(p)
+        }
         active = nil
-        writeChar = nil
-        pendingWrites.removeAll()
+        resetSessionState()
+        onDisconnected?(nil)
+    }
+
+    private func failSession(_ reason: String) {
+        guard connectInProgress || active != nil else { return }
+        manualDisconnect = true
+        if let p = active {
+            p.delegate = nil
+            central.cancelPeripheralConnection(p)
+        }
+        active = nil
+        resetSessionState()
+        onDisconnected?(reason)
     }
 
     func write(_ data: Data) {
-        guard let p = active, let c = writeChar else { return }
-        pendingWrites.append(data)
-        drain(p, c)
+        guard connectInProgress || readyEmitted, active != nil, writeChar != nil else { return }
+        if pendingWrites.count < 48 {
+            pendingWrites.append(data)
+        }
+        drain()
     }
 
-    private func drain(_ p: CBPeripheral, _ c: CBCharacteristic) {
-        while !pendingWrites.isEmpty {
-            let type: CBCharacteristicWriteType = c.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
-            if type == .withoutResponse && !p.canSendWriteWithoutResponse { return }
+    private func drain() {
+        guard let p = active, let c = writeChar, !pendingWrites.isEmpty else { return }
+        // 与 OpenHOYI DeviceSession 一致：优先 withResponse（特征声明支持 .write 时），否则 withoutResponse
+        if c.properties.contains(.write) {
+            guard !writeInFlight else { return }
             let next = pendingWrites.removeFirst()
-            p.writeValue(next, for: c, type: type)
+            writeInFlight = true
+            p.writeValue(next, for: c, type: .withResponse)
+        } else {
+            while !pendingWrites.isEmpty && p.canSendWriteWithoutResponse {
+                let next = pendingWrites.removeFirst()
+                p.writeValue(next, for: c, type: .withoutResponse)
+            }
         }
+    }
+
+    private func targetNotifyCBUUID() -> CBUUID {
+        CBUUID(string: kind == .bookoo ? BookooCodec.notifyUUID : TimemoreCodec.notifyUUID)
+    }
+
+    private func targetWriteCBUUID() -> CBUUID {
+        CBUUID(string: kind == .bookoo ? BookooCodec.writeUUID : TimemoreCodec.writeUUID)
+    }
+
+    private func matchesUUID(_ u: CBUUID, expectedUUIDString: String, expectedCB: CBUUID) -> Bool {
+        u.isEqual(expectedCB) || canonicalBLEUUID(u.uuidString) == expectedUUIDString.lowercased()
+    }
+
+    private func shortID(_ u: CBUUID) -> String {
+        let full = canonicalBLEUUID(u.uuidString)
+        if full.hasSuffix("-0000-1000-8000-00805f9b34fb"), full.hasPrefix("0000") {
+            return String(full.prefix(8)).suffix(4).uppercased()
+        }
+        return String(u.uuidString.prefix(8))
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -83,66 +157,151 @@ private final class ScaleBLETransport: NSObject, CBCentralManagerDelegate, CBPer
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
         let name = (localName?.isEmpty == false ? localName! : (peripheral.name ?? ""))
-        guard !name.isEmpty else { return }
         let uuids = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?.map { $0.uuidString } ?? []
         let mfg = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         guard let k = DirectScaleClassifier.classify(name: name, serviceUUIDs: uuids, manufacturerData: mfg) else { return }
         peripherals[peripheral.identifier] = peripheral
-        onDiscover?(DirectScaleCandidate(id: peripheral.identifier, name: name, kind: k, rssi: RSSI.intValue))
+        let displayName = name.isEmpty ? "BOOKOO/电子秤" : name
+        onDiscover?(DirectScaleCandidate(id: peripheral.identifier, name: displayName, kind: k, rssi: RSSI.intValue))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        guard active?.identifier == peripheral.identifier else {
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
+        peripheral.delegate = self
         onConnected?()
-        let services: [CBUUID] = [CBUUID(string: TimemoreCodec.serviceUUID), CBUUID(string: BookooCodec.serviceUUID)]
-        peripheral.discoverServices(services)
+        // 发现全部 GATT 服务与特征：BOOKOO_SC 等固件可能把 FF11/FF12 挂在非 0x0FFE 的服务 UUID 下
+        peripheral.discoverServices(nil)
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        onDisconnected?(error?.localizedDescription)
+        guard active?.identifier == peripheral.identifier || manualDisconnect else { return }
+        active = nil
+        resetSessionState()
+        onDisconnected?(error?.localizedDescription ?? "系统无法建立 BLE 连接")
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        writeChar = nil
-        pendingWrites.removeAll()
-        if active?.identifier == peripheral.identifier { active = nil }
-        onDisconnected?(error?.localizedDescription)
+        guard active?.identifier == peripheral.identifier else { return }
+        let wasManual = manualDisconnect
+        active = nil
+        resetSessionState()
+        if wasManual {
+            onDisconnected?(nil)
+        } else {
+            let msg = error?.localizedDescription ?? "连接意外断开（秤可能已被其他手机或官方 App 占用）"
+            onDisconnected?(msg)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
-        guard error == nil else { onError?(error!.localizedDescription); return }
-        for s in peripheral.services ?? [] {
-            let uuids = kind == .bookoo ? [CBUUID(string: BookooCodec.notifyUUID), CBUUID(string: BookooCodec.writeUUID)]
-                                        : [CBUUID(string: TimemoreCodec.notifyUUID), CBUUID(string: TimemoreCodec.writeUUID)]
-            if s.characteristics != nil { peripheral.discoverCharacteristics(uuids, for: s) }
-            else { peripheral.discoverCharacteristics(uuids, for: s) }
+        guard peripheral == active else { return }
+        if let error { failSession("发现 GATT 服务失败：\(error.localizedDescription)"); return }
+        let services = peripheral.services ?? []
+        guard !services.isEmpty else { failSession("未发现电子秤 GATT 服务，请重连"); return }
+        pendingServices = services.count
+        for s in services {
+            peripheral.discoverCharacteristics(nil, for: s)
         }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
-        guard error == nil else { onError?(error!.localizedDescription); return }
-        let notifyID = kind == .bookoo ? BookooCodec.notifyUUID.lowercased() : TimemoreCodec.notifyUUID.lowercased()
-        let writeID = kind == .bookoo ? BookooCodec.writeUUID.lowercased() : TimemoreCodec.writeUUID.lowercased()
-        var notifyChar: CBCharacteristic?
+        guard peripheral == active else { return }
+        pendingServices = max(0, pendingServices - 1)
         for c in service.characteristics ?? [] {
-            let u = c.uuid.uuidString.lowercased()
-            if u == writeID { writeChar = c }
-            if u == notifyID { notifyChar = c }
+            var tags: [String] = []
+            if c.properties.contains(.notify) { tags.append("N") }
+            if c.properties.contains(.indicate) { tags.append("I") }
+            if c.properties.contains(.write) { tags.append("W") }
+            if c.properties.contains(.writeWithoutResponse) { tags.append("WR") }
+            diagnosticUUIDs.append("\(shortID(c.uuid))(\(tags.joined(separator: ",")))")
         }
-        if let nc = notifyChar { peripheral.setNotifyValue(true, for: nc) }
-        if writeChar == nil { onError?("未找到电子秤写入特征") }
+        if pendingServices == 0 {
+            finishDiscovery(peripheral)
+        }
+    }
+
+    private func finishDiscovery(_ peripheral: CBPeripheral) {
+        guard peripheral == active else { return }
+        let nCB = targetNotifyCBUUID()
+        let wCB = targetWriteCBUUID()
+        let nStr = kind == .bookoo ? BookooCodec.notifyUUID : TimemoreCodec.notifyUUID
+        let wStr = kind == .bookoo ? BookooCodec.writeUUID : TimemoreCodec.writeUUID
+        var foundW: CBCharacteristic?
+        var foundN: CBCharacteristic?
+        for s in peripheral.services ?? [] {
+            for c in s.characteristics ?? [] {
+                if matchesUUID(c.uuid, expectedUUIDString: wStr, expectedCB: wCB) { foundW = c }
+                if matchesUUID(c.uuid, expectedUUIDString: nStr, expectedCB: nCB) { foundN = c }
+            }
+        }
+        guard let wc = foundW, let nc = foundN else {
+            let hint = kind == .bookoo ? "BOOKOO 需 FF11/FF12" : "需 FFF1/FFF2"
+            let seen = diagnosticUUIDs.prefix(14).joined(separator: " ")
+            failSession("未找到 \(hint)（已发现：\(seen)）")
+            return
+        }
+        guard wc.properties.contains(.write) || wc.properties.contains(.writeWithoutResponse) else {
+            failSession("写入特征 \(shortID(wc.uuid)) 不支持写操作")
+            return
+        }
+        writeChar = wc
+        notifyChar = nc
+        // 部分特征只支持 indicate
+        peripheral.setNotifyValue(true, for: nc)
+        // 兜底：3.5 秒内若 didUpdateNotificationStateFor 未回调但已处于订阅态，自动完成 ready
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            guard let self else { return }
+            if self.notifyChar === nc && nc.isNotifying && !self.readyEmitted {
+                self.notifyEnabled = true
+                self.completeReady()
+            }
+        }
+    }
+
+    private func completeReady() {
+        guard !readyEmitted, writeChar != nil, notifyEnabled else { return }
+        readyEmitted = true
+        connectInProgress = false
+        onReady?(kind)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        if let error { onError?("电子秤通知订阅失败：\(error.localizedDescription)"); return }
-        if characteristic.isNotifying, writeChar != nil { onReady?(kind) }
+        guard peripheral == active, let nc = notifyChar, characteristic.isEqual(nc) else { return }
+        if let error {
+            failSession("订阅失败：\(error.localizedDescription)（若系统弹出蓝牙配对请求请点允许；若秤被官方 App 占用请先断开官方 App）")
+            return
+        }
+        notifyEnabled = characteristic.isNotifying
+        if notifyEnabled {
+            completeReady()
+        } else if readyEmitted {
+            failSession("电子秤通知已关闭，连接已失效")
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        if let data = characteristic.value, !data.isEmpty { onValue?(data) }
+        guard peripheral == active, error == nil else { return }
+        guard let nc = notifyChar, characteristic.uuid.isEqual(nc.uuid) else { return }
+        if let data = characteristic.value, !data.isEmpty {
+            onValue?(data)
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral == active else { return }
+        writeInFlight = false
+        if let error {
+            onError?("写入失败：\(error.localizedDescription)")
+        }
+        drain()
     }
 
     func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
-        if let c = writeChar { drain(peripheral, c) }
+        drain()
     }
 }
 
@@ -160,6 +319,7 @@ final class DirectScaleManager: ObservableObject {
     @Published var statusText = "未连接直连电子秤"
     @Published var lastTareVerified = false
     @Published var isDemoScale = false
+    @Published var connectingCandidateID: UUID?
 
     private let transport = ScaleBLETransport()
     private var timemoreStream = TimemoreStream()
@@ -167,6 +327,7 @@ final class DirectScaleManager: ObservableObject {
     private var tareCounter = 0
     private var demoCupWeightG = 0.0
     private var demoKind: DirectScaleKind = .bookoo
+    private var connectAttempt = 0
     var machineWeightProvider: (() -> (weight: Double, flow: Double))? = nil
 
     init() {
@@ -181,14 +342,27 @@ final class DirectScaleManager: ObservableObject {
             Task { @MainActor in self?.isScanning = ok && (self?.transport.isScanning ?? false) }
         }
         transport.onConnected = { [weak self] in
-            Task { @MainActor in self?.statusText = "电子秤已连接，初始化中…" }
+            Task { @MainActor in
+                guard let self else { return }
+                self.isScanning = false
+                self.statusText = "GATT 已连接，正在发现特征并订阅（若弹出系统配对框请点允许）…"
+            }
         }
         transport.onDisconnected = { [weak self] err in
             Task { @MainActor in
                 guard let self else { return }
+                self.connectAttempt += 1
                 self.isConnected = false
                 self.isDemoScale = false
-                self.statusText = err.map { "电子秤断开：\($0)" } ?? "电子秤未连接"
+                self.isScanning = false
+                self.connectingCandidateID = nil
+                self.connectedName = ""
+                self.lastSampleAt = nil
+                if let err {
+                    self.statusText = "连接失败：\(err)"
+                } else {
+                    self.statusText = "未连接直连电子秤"
+                }
             }
         }
         transport.onReady = { [weak self] k in
@@ -214,26 +388,54 @@ final class DirectScaleManager: ObservableObject {
     }
 
     func startScan() {
-        if isDemoScale { disconnect() }
+        if isDemoScale { disconnectDemoOnly() }
         candidates.removeAll()
         transport.scan()
         isScanning = true
     }
 
-    func stopScan() { transport.stopScan(); isScanning = false }
+    func stopScan() {
+        transport.stopScan()
+        isScanning = false
+    }
 
     func connect(candidate: DirectScaleCandidate) {
         disconnectDemoOnly()
+        connectAttempt += 1
+        let myAttempt = connectAttempt
+        isScanning = false
         kind = candidate.kind
+        isConnected = false
+        connectedName = candidate.name
+        lastSampleAt = nil
+        connectingCandidateID = candidate.id
+        statusText = "正在连接 \(candidate.name)（信号 \(candidate.rssi) dBm）…"
         transport.connect(candidate: candidate)
+
+        // 18 秒连接+订阅超时保护，避免无限卡在“正在连接/未连接”
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 18_000_000_000)
+            guard let self else { return }
+            guard self.connectAttempt == myAttempt, !self.isConnected else { return }
+            self.transport.disconnect()
+            self.connectingCandidateID = nil
+            if candidate.rssi <= -85 {
+                self.statusText = "连接超时：信号偏弱（\(candidate.rssi) dBm）。请把手机靠近电子秤 1 米内、关闭 BOOKOO 官方 App 后重试"
+            } else {
+                self.statusText = "连接超时：请确认电子秤已开机、未连接 BOOKOO 官方 App 或其他手机（若弹出蓝牙配对框请点允许）"
+            }
+        }
     }
 
     func connectDemoScale(kind: DirectScaleKind = .bookoo) {
+        connectAttempt += 1
+        connectingCandidateID = nil
         transport.disconnect()
         isDemoScale = true
         demoKind = kind
         self.kind = kind
         isConnected = true
+        isScanning = false
         connectedName = kind == .bookoo ? "BOOKOO 演示直连秤" : "黑镜 ESP 演示直连秤"
         weightG = 0
         demoCupWeightG = 0
@@ -244,9 +446,13 @@ final class DirectScaleManager: ObservableObject {
     }
 
     func disconnect() {
+        connectAttempt += 1
+        connectingCandidateID = nil
         if isDemoScale { disconnectDemoOnly(); return }
         transport.disconnect()
         isConnected = false
+        isScanning = false
+        connectedName = ""
         lastSampleAt = nil
         statusText = "未连接直连电子秤"
     }
@@ -264,20 +470,28 @@ final class DirectScaleManager: ObservableObject {
         self.kind = kind
         isConnected = true
         isDemoScale = false
+        isScanning = false
+        connectingCandidateID = nil
         timemoreStream.reset()
         lastTareVerified = false
         statusText = "\(kind.title) 已连接"
+        let intervals = BookooCodec.initializationIntervals
         Task { [weak self] in
             guard let self else { return }
             if kind == .bookoo {
-                for item in BookooCodec.initialization {
+                for (idx, item) in BookooCodec.initialization.enumerated() {
+                    guard self.isConnected else { return }
+                    let ms = idx < intervals.count ? intervals[idx] : item.delayMs
+                    try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                    guard !Task.isCancelled, self.isConnected else { return }
                     self.transport.write(item.data)
-                    try? await Task.sleep(nanoseconds: UInt64(item.delayMs) * 1_000_000)
                 }
             } else {
                 try? await Task.sleep(nanoseconds: 300_000_000)
+                guard self.isConnected else { return }
                 self.transport.write(TimemoreCodec.readBattery)
                 try? await Task.sleep(nanoseconds: 250_000_000)
+                guard self.isConnected else { return }
                 self.transport.write(TimemoreCodec.readUnit)
             }
         }
@@ -317,7 +531,7 @@ final class DirectScaleManager: ObservableObject {
             lastTareVerified = true
             return true
         }
-        guard isConnected, lastSampleAt != nil else { return false }
+        guard isConnected else { return false }
         tareCounter += 1
         let mySeq = tareCounter
         lastTareAckSuccess = false
@@ -326,7 +540,7 @@ final class DirectScaleManager: ObservableObject {
 
         for _ in 0..<18 {
             try? await Task.sleep(nanoseconds: 150_000_000)
-            if mySeq != tareCounter { return false }
+            if mySeq != tareCounter || !isConnected { return false }
             let age = Date().timeIntervalSince(lastSampleAt ?? .distantPast)
             let hasFresh = lastSampleAt.map { $0 >= started } ?? false
             if hasFresh && age < 2.0 && abs(weightG) <= 2.0 {
@@ -338,7 +552,6 @@ final class DirectScaleManager: ObservableObject {
                 return true
             }
         }
-        // 宽松兼容：去皮期间读数已接近零且稳定
         if abs(weightG) <= 1.5 && sampleAgeSeconds < 1.2 {
             lastTareVerified = true
             return true
@@ -349,7 +562,6 @@ final class DirectScaleManager: ObservableObject {
     private func stepDemoScale() {
         guard isDemoScale, let provider = machineWeightProvider else { return }
         let real = provider()
-        // 模拟真实电子秤：液滴流量积分为杯中累计液重，按去皮键才归零。
         demoCupWeightG += max(0, real.flow) * 0.92 * 0.15
         weightG = demoCupWeightG + Double.random(in: -0.03...0.03)
         flowMlS = max(0, real.flow)

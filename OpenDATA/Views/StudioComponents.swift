@@ -541,6 +541,7 @@ struct StudioBoilerPanel: View {
     let enabled: Bool
     let onToggle: (Bool) -> Void
     let onStep: (Int) -> Void
+    var compact: Bool = false
 
     @Environment(\.colorScheme) private var scheme
 
@@ -573,8 +574,8 @@ struct StudioBoilerPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.top, 12)
-            .padding(.bottom, 12)
+            .padding(.top, compact ? 6 : 12)
+            .padding(.bottom, compact ? 8 : 12)
 
             HStack {
                 Text("压力")
@@ -585,13 +586,13 @@ struct StudioBoilerPanel: View {
                     .font(.system(size: 14, weight: .bold).monospacedDigit())
                     .foregroundColor(Theme.studioInk(scheme))
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, compact ? 8 : 12)
 
-            HStack(spacing: 0) {
+            HStack(spacing: compact ? 4 : 0) {
                 Button { onStep(-1) } label: {
-                    Text("−").font(.system(size: 20, weight: .regular))
+                    Text("−").font(.system(size: compact ? 18 : 20, weight: .regular))
                         .foregroundColor(Theme.studioInk(scheme))
-                        .frame(width: 48, height: 48)
+                        .frame(width: compact ? 36 : 48, height: compact ? 40 : 48)
                         .background(Theme.studioCard(scheme))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.studioBorder(scheme), lineWidth: 1))
@@ -600,15 +601,16 @@ struct StudioBoilerPanel: View {
                 .disabled(!enabled)
 
                 Text("目标 \(targetC) °C")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: compact ? 13 : 15, weight: .medium))
                     .foregroundColor(Theme.studioInk(scheme))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity)
 
                 Button { onStep(1) } label: {
-                    Text("+").font(.system(size: 20, weight: .regular))
+                    Text("+").font(.system(size: compact ? 18 : 20, weight: .regular))
                         .foregroundColor(Theme.studioInk(scheme))
-                        .frame(width: 48, height: 48)
+                        .frame(width: compact ? 36 : 48, height: compact ? 40 : 48)
                         .background(Theme.studioCard(scheme))
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.studioBorder(scheme), lineWidth: 1))
@@ -616,11 +618,11 @@ struct StudioBoilerPanel: View {
                 .buttonStyle(.plain)
                 .disabled(!enabled)
             }
-            .padding(4)
+            .padding(compact ? 3 : 4)
             .background(Theme.studioPage(scheme))
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
-        .padding(EdgeInsets(top: 12, leading: 14, bottom: 14, trailing: 14))
+        .padding(EdgeInsets(top: compact ? 10 : 12, leading: compact ? 10 : 14, bottom: compact ? 10 : 14, trailing: compact ? 10 : 14))
         .studioCardStyle(scheme: scheme, radius: 18)
     }
 }
