@@ -81,8 +81,7 @@ final class AIAssistant: ObservableObject {
                 let output = await app.executeTool(name: name, argumentsJSON: rawArgs)
                 let pretty = self?.toolLabel(name, argsJSON: rawArgs) ?? name
                 await MainActor.run {
-                    guard let self else { return }
-                    if !self.toolEvents.contains(pretty) { self.toolEvents.append(pretty) }
+                    if !toolEvents.contains(pretty) { toolEvents.append(pretty) }
                 }
                 return output
             }

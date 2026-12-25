@@ -85,7 +85,7 @@ private struct ShotListCard: View {
                 Spacer()
                 Text(shot.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.caption2).foregroundStyle(.secondary)
             }
-            CurveChartView(profile: nil, samples: shot.samples, showTargets: false, height: 64, compact: true)
+            CurveChartView(profile: nil, samples: shot.samples, showTargets: false, compact: true, height: 64)
             HStack {
                 Text(shot.measuredYieldG > 0 ? "\(String(format: "%.1f", shot.measuredYieldG))g" : "液重未测")
                 Text("· \(String(format: "%.1f", shot.durationS))s")
