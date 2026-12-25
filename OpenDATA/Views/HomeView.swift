@@ -12,6 +12,7 @@ struct HomeView: View {
 
     @State private var showTodayBeanMenu = false
     @State private var slotManageTarget: Int? = nil
+    @State private var freeVarMode: StagePriority = .pressure
 
     private var hasMachine: Bool { machine.isConnected || machine.isMockMode }
 
@@ -22,10 +23,15 @@ struct HomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
+                let isLand = geo.size.width > geo.size.height
+                let vTop: CGFloat = isLand ? (geo.size.height <= 520 ? 1 : 4) : 4
+                let vBot: CGFloat = isLand ? 8 : 16
                 ScrollView {
                     contentBody(size: geo.size)
-                        .padding(EdgeInsets(top: 4, leading: geo.size.width > geo.size.height ? 12 : 22, bottom: 16, trailing: geo.size.width > geo.size.height ? 12 : 22))
+                        .frame(minHeight: max(0, geo.size.height - vTop - vBot), alignment: .top)
+                        .padding(EdgeInsets(top: vTop, leading: isLand ? 12 : 22, bottom: vBot, trailing: isLand ? 12 : 22))
                 }
+                .scrollIndicators(isLand ? .hidden : .visible)
             }
             .background(Theme.studioPage(scheme))
 
@@ -91,8 +97,8 @@ struct HomeView: View {
         let innerW = size.width - 44
         let stackBoilers = innerW < 520
         return VStack(spacing: 0) {
-            machineHero
-                .frame(height: stackBoilers ? 220 : 232)
+            machineHeroView(compact: false)
+                .frame(height: stackBoilers ? 232 : 240)
                 .overlay(alignment: .topTrailing) {
                     todayMenuButton.padding(4)
                 }
@@ -116,57 +122,154 @@ struct HomeView: View {
     }
 
     private func landscapeBody(size: CGSize) -> some View {
-        // HomeLandscapeBudget.widths (compact = height <= 520)
+        // MachineHomeView.onMeasure + HomeLandscapeBudget.widths (compact = shortHome: height <= 520)
         let compact = size.height <= 520
-        let hPad: CGFloat = 12
-        let contentW = max(0, size.width - hPad * 2)
-        let outer: CGFloat = 0
-        let cardGap: CGFloat = compact ? 8 : 12
-        let imageGap: CGFloat = compact ? 8 : 16
-        let available = max(0, contentW - 2 * outer - imageGap)
-        let minDial = 180.0
-        let cardPad = compact ? 8.0 : 16.0
-        let boilerMinimum = 2 * (minDial + 2 * cardPad + 4) + Double(cardGap)
-        let prefImage = available * 0.39
-        let budgetImage = min(prefImage, max(0, available - boilerMinimum))
-        let minImage = compact ? 128.0 : 160.0
-        let stacked = budgetImage < minImage
+        let pageSide: CGFloat = 12
+        let vTop: CGFloat = compact ? 1 : 4
+        let vBot: CGFloat = compact ? 8 : 16
+        let contentW = max(0, size.width - pageSide * 2)
 
-        if stacked {
+        // HomeLandscapeBudget.widths: outer / cardPadding / cardGap / imageGap
+        let minDial = 180.0
+        func fit(outer: CGFloat, pad: CGFloat, gap: CGFloat, imageGap: CGFloat, minImage: CGFloat) -> (outer: CGFloat, cardGap: CGFloat, imageGap: CGFloat, image: CGFloat, stacked: Bool) {
+            let available = max(0, contentW - 2 * outer - imageGap)
+            let boilerMin = 2 * (minDial + 2 * pad + 4) + gap
+            let prefImage = available * 0.39
+            let img = min(prefImage, max(0, available - boilerMin))
+            return (outer, gap, imageGap, max(0, img), img < minImage)
+        }
+        let b: (outer: CGFloat, cardGap: CGFloat, imageGap: CGFloat, image: CGFloat, stacked: Bool) = {
+            if compact { return fit(outer: 0, pad: 8, gap: 8, imageGap: 8, minImage: 128) }
+            let roomy = fit(outer: 40, pad: 16, gap: 24, imageGap: 16, minImage: 160)
+            if !roomy.stacked { return roomy }
+            return fit(outer: 8, pad: 8, gap: 12, imageGap: 12, minImage: 160)
+        }()
+
+        let presetH: CGFloat = compact ? 48 : 72
+        let presetGap: CGFloat = compact ? 8 : 12
+
+        if b.stacked {
             return AnyView(
-                VStack(spacing: 8) {
-                    machineHero.frame(height: 180)
-                    HStack(spacing: 8) { brewBoilerPanel(compact: true); steamBoilerPanel(compact: true) }
-                    presetStripCompact
+                VStack(spacing: compact ? 8 : 10) {
+                    machineHeroView(compact: compact)
+                        .frame(height: 180)
+                        .overlay(alignment: .topTrailing) { todayMenuButton.padding(4) }
+                    HStack(spacing: b.cardGap) {
+                        brewBoilerPanel(compact: true)
+                        steamBoilerPanel(compact: true)
+                    }
+                    machineModeFooter
+                    presetStripLandscape(compact: compact)
                 }
             )
         }
 
-        let heroW = max(128, min(CGFloat(budgetImage), contentW * 0.36))
-        let rightW = max(0, contentW - heroW - imageGap)
-        let stackCards = (rightW - cardGap) / 2 < 198
-        // 紧凑横屏：锅炉卡约 176 + 间距 6 + 预设行 48 = 230；非紧凑：锅炉约 232 + 间距 10 + 预设 48 = 290
-        let rightHeight: CGFloat = stackCards ? (compact ? 392 : 500) : (compact ? 230 : 290)
+        let heroW = b.image
+        let naturalRightH: CGFloat = (compact ? 167 : 228) + (compact ? 6 : 12) + (compact ? 36 : 52)
+        let minRowH: CGFloat = max(naturalRightH, compact ? 200 : 260)
+        let availRowH = size.height - vTop - vBot - presetGap - presetH
+        let rowH = max(minRowH, availRowH)
+        // Original non-compact hero fills measuredHeight (capped at 380); compact hero keeps Hero filled too so machine illustration is bold.
+        let heroH = min(rowH, 380) * 0.99
+        let imageGap = b.imageGap
+        let cardGap = compact ? 8 : 12
 
         return AnyView(
-            HStack(alignment: .top, spacing: imageGap) {
-                machineHero
-                    .frame(width: heroW, height: max(200, rightHeight))
-                    .overlay(alignment: .topTrailing) {
-                        todayMenuButton.padding(2)
+            VStack(spacing: 0) {
+                // MachineHomeView (boilerRow): HStack [Hero | rightColumn(Gravity.CENTER_VERTICAL)]
+                HStack(alignment: .center, spacing: imageGap) {
+                    machineHeroView(compact: compact)
+                        .frame(width: heroW, height: heroH)
+                        .overlay(alignment: .topTrailing) { todayMenuButton.padding(compact ? 2 : 4) }
+
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        HStack(spacing: cardGap) {
+                            brewBoilerPanel(compact: compact)
+                            steamBoilerPanel(compact: compact)
+                        }
+                        machineModeFooter
+                            .padding(.top, compact ? 6 : 12)
+                        Spacer(minLength: 0)
                     }
-                VStack(spacing: compact ? 6 : 10) {
-                    if stackCards {
-                        VStack(spacing: 8) { brewBoilerPanel(compact: true); steamBoilerPanel(compact: true) }
-                    } else {
-                        HStack(spacing: cardGap) { brewBoilerPanel(compact: compact); steamBoilerPanel(compact: compact) }
-                    }
-                    presetStripCompact
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: .infinity)
+                .frame(height: rowH)
+                .padding(.horizontal, b.outer)
+
+                // quickRow -> directPresets (HomePresetGrid STUDIO landscape, full width below boilerRow)
+                presetStripLandscape(compact: compact)
+                    .padding(.top, presetGap)
+                    .padding(.horizontal, b.outer)
             }
-            .padding(.horizontal, outer)
         )
+    }
+
+    // HomeFragment modeGroup (STUDIO shortHome): surface card radius 12, border, 12/3/10/3 padding.
+    // Bound to DATA-S real 自由变压/变流 capability (never writes HOYI lever 0x80/0x40 flags).
+    private var machineModeFooter: some View {
+        let running = machine.runStatus == .freeVariable
+        return HStack(spacing: 8) {
+            Text("机器模式")
+                .font(.system(size: 12, weight: .regular))
+                .foregroundColor(Theme.studioMuted(scheme))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Capsule segmented control (CurveEditorSegments STUDIO compact): 变压 / 变流
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.studioPage(scheme))
+                GeometryReader { geo in
+                    Capsule()
+                        .fill(Theme.studioPrimary(scheme))
+                        .frame(width: max(0, geo.size.width / 2 - 2.5), height: max(0, geo.size.height - 5))
+                        .offset(x: freeVarMode == .flow ? geo.size.width / 2 + 0.5 : 2, y: 2.5)
+                        .animation(.easeOut(duration: 0.17), value: freeVarMode)
+                }
+                HStack(spacing: 0) {
+                    modeOptionButton("变压", value: .pressure)
+                    modeOptionButton("变流", value: .flow)
+                }
+            }
+            .frame(width: 116, height: 30)
+
+            Button {
+                if running {
+                    model.runAsyncAction("停止自由萃取") { try await machine.stopBrewing() }
+                } else {
+                    let target = freeVarMode == .pressure ? 6.0 : 3.0
+                    model.runAsyncAction("自由模式启动") { try await machine.startFreeVariable(mode: freeVarMode, target: target) }
+                }
+            } label: {
+                Text(running ? "停止" : "启动")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(running ? Color.white : Theme.studioOnPrimary(scheme))
+                    .frame(width: 56, height: 30)
+                    .background(running ? Theme.stopRed : Theme.studioPrimary(scheme))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(!hasMachine)
+            .opacity(hasMachine ? 1 : 0.45)
+        }
+        .padding(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 10))
+        .background(Theme.studioCard(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.studioBorder(scheme), lineWidth: 1))
+    }
+
+    private func modeOptionButton(_ title: String, value: StagePriority) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.17)) { freeVarMode = value }
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundColor(freeVarMode == value ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme))
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+        }
+        .buttonStyle(.plain)
     }
 
     private func brewBoilerPanel(compact: Bool = false) -> some View {
@@ -240,19 +343,16 @@ struct HomeView: View {
         )
     }
 
-    // HomeLandscapeBudget.Presets: compact shortcut row — A–D 等宽铺满 + 复用上一杯方形按钮，完整同屏显示不露半张
-    private var presetStripCompact: some View {
-        HStack(spacing: 7) {
+    // HomePresetGrid STUDIO landscape: 4 standalone tiles A–D (showSlots lever=false, showLast=false), spacing 8, two-line label + name
+    private func presetStripLandscape(compact: Bool) -> some View {
+        HStack(spacing: 8) {
             ForEach(1...4, id: \.self) { s in
-                compactPresetTile(slot: s)
-            }
-            if lastCurveProfile != nil {
-                compactLastTile
+                landscapePresetTile(slot: s, compact: compact)
             }
         }
     }
 
-    private func compactPresetTile(slot: Int) -> some View {
+    private func landscapePresetTile(slot: Int, compact: Bool) -> some View {
         let profile = model.profileForSlot(slot)
         let name = profile?.name ?? "选择曲线"
         let letter = model.slotLabel(slot)
@@ -267,17 +367,27 @@ struct HomeView: View {
         return Button {
             if let p = profile { model.openExtraction(profile: p) } else { onSelectTab(.curves) }
         } label: {
-            HStack(spacing: 6) {
-                MorandiChip(text: letter, color: chipColor, fontSize: 10, size: 24)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    MorandiChip(text: letter, color: chipColor, fontSize: compact ? 10.5 : 12, size: compact ? 20 : 26, radius: compact ? 6 : 7)
+                    Spacer(minLength: 2)
+                    Text("预设 \(letter)")
+                        .font(.system(size: compact ? 11 : 12, weight: .medium))
+                        .foregroundColor(Theme.studioMuted(scheme))
+                        .lineLimit(1)
+                }
                 Text(name)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: compact ? 12 : 14, weight: .semibold))
                     .foregroundColor(Theme.studioInk(scheme))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, compact ? 2 : 8)
             }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 48, maxHeight: 48, alignment: .leading)
-            .studioCardStyle(scheme: scheme, radius: 12)
+            .padding(EdgeInsets(top: compact ? 3 : 8, leading: compact ? 6 : 10, bottom: compact ? 3 : 10, trailing: compact ? 6 : 10))
+            .frame(maxWidth: .infinity, minHeight: compact ? 48 : 66, alignment: .topLeading)
+            .studioCardStyle(scheme: scheme, radius: 16)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -289,60 +399,66 @@ struct HomeView: View {
         }
     }
 
-    private var compactLastTile: some View {
-        Button {
-            if let p = lastCurveProfile { model.openExtraction(profile: p) } else { onSelectTab(.curves) }
-        } label: {
-            MorandiChip(text: "↺", color: Theme.morandiLastChip, fontSize: 12, size: 26)
-                .frame(width: 48, height: 48)
-                .studioCardStyle(scheme: scheme, radius: 12)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - Hero (MachineHomeView.createMachineHero Studio — overlay badge & capsule over full-bleed machine photo)
-    private var machineHero: some View {
+    // MARK: - Hero (MachineHomeView.createMachineHero STUDIO: VStack [badge, photo weight=1, hint capsule] + radial backdrop)
+    private func machineHeroView(compact: Bool) -> some View {
         Button {
             model.presentAIChat()
         } label: {
-            ZStack(alignment: .bottom) {
-                Image("data_machine")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(EdgeInsets(top: 8, leading: 12, bottom: 38, trailing: 12))
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("DATA")
+                            .font(.system(size: 11, weight: .bold))
+                            .tracking(0.44)
+                            .foregroundColor(Theme.studioMuted(scheme))
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 16)
+                    .padding(.bottom, 4)
 
-                Text("DATA.AI ↗")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(Theme.studioInk(scheme))
-                    .padding(.horizontal, 14)
-                    .frame(height: 28)
-                    .background(Theme.studioCard(scheme))
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(Theme.studioBorder(scheme), lineWidth: 1))
-                    .padding(.bottom, 8)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .topLeading) {
-                Text("DATA")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.6)
-                    .foregroundColor(Theme.studioMuted(scheme))
-                    .padding(.top, 12)
-                    .padding(.leading, 14)
-            }
-            .background(
-                RadialGradient(
-                    colors: scheme == .dark
-                        ? [Color.white.opacity(0x24 / 255.0), Color.white.opacity(0x0A / 255.0), Color.clear]
-                        : [Color.white.opacity(0xE0 / 255.0), Color.white.opacity(0x55 / 255.0), Color.white.opacity(0)],
-                    center: UnitPoint(x: 0.5, y: 0.5),
-                    startRadius: 8,
-                    endRadius: 175
+                    Image("data_machine")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    Text("DATA.AI ↗")
+                        .font(.system(size: compact ? 12 : 14, weight: .medium))
+                        .foregroundColor(Theme.studioInk(scheme))
+                        .padding(.horizontal, compact ? 10 : 12)
+                        .frame(height: compact ? 24 : 30)
+                        .background(Theme.studioCard(scheme))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.studioBorder(scheme), lineWidth: 1))
+                        .padding(.top, 4)
+                }
+                .padding(EdgeInsets(
+                    top: compact ? 4 : 10,
+                    leading: compact ? 8 : 12,
+                    bottom: compact ? 4 : 10,
+                    trailing: compact ? 8 : 12
+                ))
+                .frame(width: geo.size.width, height: geo.size.height)
+                .background(
+                    RadialGradient(
+                        gradient: Gradient(stops: scheme == .dark
+                            ? [
+                                .init(color: Color.white.opacity(0x20 / 255.0), location: 0.0),
+                                .init(color: Color.white.opacity(0x08 / 255.0), location: 0.52),
+                                .init(color: Color.clear, location: 1.0),
+                            ]
+                            : [
+                                .init(color: Color.white.opacity(0xE0 / 255.0), location: 0.0),
+                                .init(color: Color.white.opacity(0x55 / 255.0), location: 0.52),
+                                .init(color: Color.white.opacity(0), location: 1.0),
+                            ]),
+                        center: UnitPoint(x: 0.48, y: 0.52),
+                        startRadius: 0,
+                        endRadius: max(geo.size.width, geo.size.height) * 0.56
+                    )
                 )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -470,6 +586,7 @@ struct MorandiChip: View {
     let color: Color
     var fontSize: CGFloat = 12
     var size: CGFloat = 26
+    var radius: CGFloat = 7
 
     var body: some View {
         Text(text)
@@ -477,7 +594,7 @@ struct MorandiChip: View {
             .foregroundColor(Color(hex: 0x101214, alpha: 0xC8 / 255.0))
             .frame(width: size, height: size)
             .background(color)
-            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 

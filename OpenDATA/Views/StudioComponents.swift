@@ -566,64 +566,65 @@ struct StudioBoilerPanel: View {
             }
 
             HStack(alignment: .bottom, spacing: 6) {
-                StudioDotMatrixView(text: tempString, pitch: 5.0, color: Theme.studioInk(scheme), alignStart: true)
+                StudioDotMatrixView(text: tempString, pitch: compact ? 3.9 : 5.0, color: Theme.studioInk(scheme), alignStart: true)
                 if tempString != "—" {
                     Text("°C")
-                        .font(.system(size: 14, weight: .regular))
+                        .font(.system(size: compact ? 12 : 14, weight: .regular))
                         .foregroundColor(Theme.studioMuted(scheme))
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.top, compact ? 6 : 12)
-            .padding(.bottom, compact ? 8 : 12)
+            .padding(.top, compact ? 4 : 12)
+            .padding(.bottom, compact ? 4 : 12)
 
             HStack {
                 Text("压力")
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.system(size: compact ? 12 : 13, weight: .regular))
                     .foregroundColor(Theme.studioMuted(scheme))
                 Spacer()
                 Text(pressureBar != nil && enabled ? String(format: "%.1f bar", pressureBar ?? 0) : "—")
-                    .font(.system(size: 14, weight: .bold).monospacedDigit())
+                    .font(.system(size: compact ? 13 : 14, weight: .bold).monospacedDigit())
                     .foregroundColor(Theme.studioInk(scheme))
             }
-            .padding(.bottom, compact ? 8 : 12)
+            .padding(.bottom, compact ? 6 : 12)
 
-            HStack(spacing: compact ? 4 : 0) {
+            HStack(spacing: 0) {
                 Button { onStep(-1) } label: {
-                    Text("−").font(.system(size: compact ? 18 : 20, weight: .regular))
+                    Text("−").font(.system(size: 18, weight: .regular))
                         .foregroundColor(Theme.studioInk(scheme))
-                        .frame(width: compact ? 36 : 48, height: compact ? 40 : 48)
+                        .frame(width: compact ? 38 : 48, height: compact ? 40 : 48)
                         .background(Theme.studioCard(scheme))
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.studioBorder(scheme), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous).stroke(scheme == .light ? Theme.studioBorder(scheme) : Color.clear, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
 
                 Text("目标 \(targetC) °C")
-                    .font(.system(size: compact ? 13 : 15, weight: .medium))
+                    .font(.system(size: compact ? 12 : 15, weight: .medium))
                     .foregroundColor(Theme.studioInk(scheme))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.85)
+                    .padding(.horizontal, 2)
                     .frame(maxWidth: .infinity)
 
                 Button { onStep(1) } label: {
-                    Text("+").font(.system(size: compact ? 18 : 20, weight: .regular))
+                    Text("+").font(.system(size: 18, weight: .regular))
                         .foregroundColor(Theme.studioInk(scheme))
-                        .frame(width: compact ? 36 : 48, height: compact ? 40 : 48)
+                        .frame(width: compact ? 38 : 48, height: compact ? 40 : 48)
                         .background(Theme.studioCard(scheme))
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(Theme.studioBorder(scheme), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: compact ? 8 : 9, style: .continuous).stroke(scheme == .light ? Theme.studioBorder(scheme) : Color.clear, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)
             }
             .padding(compact ? 3 : 4)
             .background(Theme.studioPage(scheme))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous))
         }
-        .padding(EdgeInsets(top: compact ? 10 : 12, leading: compact ? 10 : 14, bottom: compact ? 10 : 14, trailing: compact ? 10 : 14))
-        .studioCardStyle(scheme: scheme, radius: 18)
+        .padding(EdgeInsets(top: compact ? 8 : 12, leading: compact ? 12 : 14, bottom: compact ? 8 : 12, trailing: compact ? 12 : 14))
+        .studioCardStyle(scheme: scheme, radius: compact ? 14 : 18)
     }
 }
 

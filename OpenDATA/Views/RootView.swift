@@ -38,6 +38,7 @@ struct RootView: View {
     @State private var destination: OHDest = .home
     @State private var showOnboarding = false
     @State private var showMachineConnect = false
+    @State private var showQuickDeviceSheet = false
 
     private var visibleDests: [OHDest] {
         var list: [OHDest] = [.home, .curves, .history]
@@ -90,6 +91,7 @@ struct RootView: View {
         .sheet(item: $model.reviewDraftLaunch) { launch in ReviewDraftSheet(launch: launch) }
         .sheet(isPresented: $model.inboxSheetPresented) { NavigationStack { ProposalInboxView() } }
         .sheet(isPresented: $showMachineConnect) { MachineConnectSheet() }
+        .sheet(isPresented: $showQuickDeviceSheet) { quickDeviceSheet }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
                 UserDefaults.standard.set(true, forKey: "opendata.oh.onboarded")
@@ -125,9 +127,21 @@ struct RootView: View {
     private func railBar(size: CGSize) -> some View {
         let compact = StudioLayoutPolicy.isPhoneLandscapeHeight(size: size)
         let w = StudioLayoutPolicy.railWidth(size: size)
+        let count = visibleDests.count
+        // TaskLayoutPolicy.phoneLandscapeRailNavGapDp: decorative gutters yield first, min touch height preserved
+        let itemH: CGFloat = compact ? 48 : 50
+        let statusReserve: CGFloat = compact ? 75 : 225
+        let maxGap: CGFloat = compact ? 8 : 6
+        let navGap: CGFloat = {
+            guard count > 0 else { return 0 }
+            let navBudget = max(0, size.height - statusReserve)
+            let g = (navBudget - CGFloat(count) * itemH) / CGFloat(count + 1)
+            return min(maxGap, max(0, g))
+        }()
+
         return VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: compact ? 2 : 6) {
+                VStack(spacing: navGap) {
                     ForEach(visibleDests, id: \.self) { item in
                         let activeDest: OHDest = model.isExtractionVisible ? .home : destination
                         let isActive = activeDest == item
@@ -139,35 +153,42 @@ struct RootView: View {
                             }
                             destination = item
                         } label: {
-                            VStack(spacing: compact ? 2 : 3) {
-                                StudioNavIcon(dest: item, color: tint).frame(width: compact ? 18 : 20, height: compact ? 18 : 20)
+                            HStack(spacing: compact ? 6 : 8) {
+                                StudioNavIcon(dest: item, color: tint)
+                                    .frame(width: compact ? 18 : 22, height: compact ? 18 : 22)
                                 Text(item.label)
-                                    .font(.system(size: compact ? 10 : 11, weight: isActive ? .bold : .medium))
+                                    .font(.system(size: compact ? 14 : 16, weight: isActive ? .bold : .medium))
                                     .foregroundColor(tint)
                                     .lineLimit(1)
+                                    .frame(minWidth: compact ? 28 : 32, alignment: .center)
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: compact ? 38 : 48)
+                            .padding(.horizontal, compact ? 12 : 14)
+                            .frame(height: itemH)
                             .background(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(isActive ? Theme.shellInk(scheme) : Color.clear)
+                                Capsule().fill(isActive ? Theme.studioPrimary(scheme) : Color.clear)
                             )
-                            .contentShape(Rectangle())
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                .padding(EdgeInsets(top: compact ? 6 : 8, leading: 4, bottom: compact ? 6 : 8, trailing: 4))
+                .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
 
-            // shellStatus in RAIL: compact vertical machine & scale cards at bottom of rail
-            VStack(spacing: compact ? 5 : 6) {
-                railMachineCard(compact: compact)
-                railScaleCard(compact: compact)
+            if compact {
+                // TaskShellStatusView compactRailMode: single compactSummaryCard, tap opens quick device dialog
+                compactSummaryCard
+                    .padding(EdgeInsets(top: 2, leading: 6, bottom: 6, trailing: 6))
+            } else {
+                VStack(spacing: 6) {
+                    railMachineCard(compact: false)
+                    railScaleCard(compact: false)
+                }
+                .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
             }
-            .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
         }
         .frame(width: w)
         .frame(maxHeight: .infinity)
@@ -175,6 +196,96 @@ struct RootView: View {
         .overlay(alignment: .trailing) {
             Rectangle().fill(Theme.studioBorder(scheme)).frame(width: 1)
         }
+    }
+
+    private var compactSummaryCard: some View {
+        let brewOn = machine.config.brewBoilerEnabled
+        let mStatus: String = !machine.isConnected ? "未连接" : (machine.isReady ? (brewOn ? "待机" : "已休眠") : "连接中")
+        let scaleBridgeOn = (machine.integrationFlags & 0x04) != 0
+        let scaleOn = scale.isConnected || scaleBridgeOn || scale.isDemoScale
+        let sStatus: String = {
+            if scale.isDemoScale { return "演示秤" }
+            if scale.isConnected {
+                if let b = scale.batteryPercent { return "电量 \(b)%" }
+                return "已连接"
+            }
+            if scaleBridgeOn { return "机身桥接" }
+            return "未连接"
+        }()
+
+        return Button {
+            showQuickDeviceSheet = true
+        } label: {
+            VStack(spacing: 0) {
+                Text("咖啡机")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Theme.shellInk(scheme))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 13)
+                Text(mStatus)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundColor(Theme.studioMuted(scheme))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 13)
+                Rectangle()
+                    .fill(Theme.studioBorder(scheme))
+                    .frame(height: 1)
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 2)
+                Text("电子秤")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Theme.shellInk(scheme))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 13)
+                Text(sStatus)
+                    .font(.system(size: 11, weight: .regular))
+                    .foregroundColor(scaleOn ? Theme.readyGreen : Theme.studioMuted(scheme))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                    .frame(maxWidth: .infinity, minHeight: 13)
+            }
+            .padding(EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6))
+            .background(Theme.studioCard(scheme))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("设备连接状态")
+    }
+
+    private var quickDeviceSheet: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                HStack(alignment: .top, spacing: 12) {
+                    railMachineCard(compact: false)
+                    railScaleCard(compact: false)
+                }
+                Button {
+                    showQuickDeviceSheet = false
+                    destination = .settings
+                } label: {
+                    Text("设备设置")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(Theme.studioInk(scheme))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(Theme.actionIdleBg(scheme))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            .background(Theme.studioPage(scheme).ignoresSafeArea())
+            .navigationTitle("设备连接")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showQuickDeviceSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     // 左轨底部状态卡：标题行（点+名称）→ 独立状态行 → 整宽操作按钮行，杜绝状态字与按钮挤一行
