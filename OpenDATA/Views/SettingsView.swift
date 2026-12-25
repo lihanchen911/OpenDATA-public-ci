@@ -82,6 +82,15 @@ struct SettingsView: View {
                     HStack { Text("水温容差（±°C）"); Spacer(); Stepper("\(String(format: "%.1f", model.settings.brewTempTolerance))", value: $model.settings.brewTempTolerance, in: 0.5...5, step: 0.5) }
                     HStack { Text("无秤液重曲线泵水量上限（mL）"); Spacer(); Stepper("\(Int(model.settings.volumeCeilingMl))", value: $model.settings.volumeCeilingMl, in: 60...200, step: 5) }
 
+                    Toggle("全速加热（关闭为脉冲加热）", isOn: Binding(
+                        get: { machine.config.heatingModeFullSpeed },
+                        set: { v in model.runAsyncAction("设置加热模式") { try await machine.setHeatingFullSpeed(v) } }
+                    ))
+                    Toggle("缺水报警保护（官方参数）", isOn: Binding(
+                        get: { machine.config.waterAlarmEnabled },
+                        set: { v in model.runAsyncAction("设置缺水报警") { try await machine.setWaterAlarmEnabled(v) } }
+                    ))
+
                     Toggle("机身桥接电子秤", isOn: Binding(
                         get: { scaleBridgeOn },
                         set: { v in scaleBridgeOn = v; model.runAsyncAction("桥接开关") { try await machine.setScaleBridgeEnabled(v) } }
@@ -99,6 +108,8 @@ struct SettingsView: View {
                     }
                 } header: {
                     Label("咖啡机与安全保护", systemImage: "slider.horizontal.3").font(.subheadline.bold())
+                } footer: {
+                    Text("官方锅炉参数 5.2：全速加热升温快，脉冲加热更平稳；缺水报警开启后，触发缺水仍允许应急出水 150mL 再停泵保护。")
                 }
 
                 Section {
@@ -400,7 +411,7 @@ struct SettingsView: View {
                     HStack {
                         Text("版本").font(.subheadline)
                         Spacer()
-                        Text("0.3.8 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
+                        Text("0.4.0 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
                     }
                     Text("本 App 基于 OpenHOYI（GPL-2.0-only）的界面、图标、表盘、提示词与工具/权限架构移植并适配温豆季 DATA-S，非 OpenHOYI 或温豆季官方出品。协议实现参考公开开源社区资料，尚未经你的真机全面回归，请先使用演示模式和小粉量测试。")
                         .font(.caption2).foregroundStyle(Theme.muted)

@@ -127,6 +127,97 @@ public struct BrewProfile: Codable, Hashable, Identifiable, Sendable {
             BrewStage(label: "快速预浸", duration: 4, priority: .pressure, pressure: 3.0, waitAfter: 3),
             BrewStage(label: "浓缩萃取", duration: 15, priority: .pressure, pressure: 8.0),
             BrewStage(label: "早降尾压", duration: 6, priority: .pressure, pressure: 4.0)
+        ]),
+        // MARK: DATA-S 官方原生水量结束模式扩展经典曲线（恒压 / 变压 / 预浸闷蒸 / 变流 Bloom / Turbo / 超萃 / 低因等）
+        // DATA-S 机身原生按实际累计水量（mL）到达目标值自动停泵，下列新增预设均使用 .volume 水量目标。
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000006")!, name: "恒压 9bar 经典", notes: "官方 Constant Pressure 恒压曲线：单段 9bar 恒压，机身按累计水量自动停泵（物理按键出厂默认类型）", roastTag: "中深烘", brewTempC: 92,
+                    finishKind: .volume, finishValue: 60, stages: [
+            BrewStage(label: "恒压萃取", duration: 32, priority: .pressure, pressure: 9.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000007")!, name: "中烘拿铁 · 精控闷蒸", notes: "低压预浸后关泵闷蒸润透粉饼，再阶梯升压萃甜、尾段降压减苦，适合中烘拿铁拼配", roastTag: "中烘", brewTempC: 92,
+                    finishKind: .volume, finishValue: 62, stages: [
+            BrewStage(label: "低压预浸", duration: 8, priority: .pressure, pressure: 2.5, waitAfter: 12),
+            BrewStage(label: "柔和升压", duration: 5, priority: .pressure, pressure: 5.5),
+            BrewStage(label: "主萃恒压", duration: 12, priority: .pressure, pressure: 8.0),
+            BrewStage(label: "尾段降压", duration: 8, priority: .pressure, pressure: 5.5)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000008")!, name: "深烘 Bloom 变流", notes: "小流量预湿后长时关泵 Bloom 排气，再以变流过渡压低细粉扰动，尾段柔压避免焦苦", roastTag: "深烘", brewTempC: 89,
+                    finishKind: .volume, finishValue: 58, stages: [
+            BrewStage(label: "小流预湿", duration: 6, priority: .flow, flow: 4.0, waitAfter: 16),
+            BrewStage(label: "变流萃取", duration: 12, priority: .flow, flow: 3.2),
+            BrewStage(label: "柔压收尾", duration: 8, priority: .pressure, pressure: 5.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000009")!, name: "E61 经典预浸变压", notes: "3bar 低压预浸贴合粉层，浸泡后升压至 8.5bar 主萃，尾段降压收尾", roastTag: "中深烘", brewTempC: 92,
+                    finishKind: .volume, finishValue: 60, stages: [
+            BrewStage(label: "低压预浸", duration: 8, priority: .pressure, pressure: 3.0, waitAfter: 8),
+            BrewStage(label: "升压过渡", duration: 5, priority: .pressure, pressure: 5.5),
+            BrewStage(label: "峰值主萃", duration: 12, priority: .pressure, pressure: 8.5),
+            BrewStage(label: "尾段降压", duration: 10, priority: .pressure, pressure: 6.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000010")!, name: "Slayer 超低压慢预浸", notes: "Slayer 流派：1.8bar 超低压长预浸充分浸润浅烘硬豆，浸泡后高压短促萃出高甜感", roastTag: "浅烘", brewTempC: 93,
+                    finishKind: .volume, finishValue: 62, stages: [
+            BrewStage(label: "超低压浸润", duration: 18, priority: .pressure, pressure: 1.8, waitAfter: 10),
+            BrewStage(label: "高压萃甜", duration: 16, priority: .pressure, pressure: 9.0),
+            BrewStage(label: "尾段缓降", duration: 6, priority: .pressure, pressure: 6.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000011")!, name: "Turbo 6mL/s 纯流量快萃", notes: "Turbo Shot 高流速少浸泡思路：短时低压预湿后 6mL/s 流量优先快萃，强调明亮酸质与低苦涩", roastTag: "浅烘", brewTempC: 94,
+                    finishKind: .volume, finishValue: 68, stages: [
+            BrewStage(label: "快速预湿", duration: 4, priority: .pressure, pressure: 3.0),
+            BrewStage(label: "高流主萃", duration: 12, priority: .flow, flow: 6.0),
+            BrewStage(label: "稳流收尾", duration: 8, priority: .flow, flow: 5.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000012")!, name: "Allongé 单品超萃", notes: "Allongé 超萃玩法：3.8bar 低压长接触 + 较高液水比拉通萃取率，把浅烘花果香做进大杯量", roastTag: "超萃", brewTempC: 92,
+                    finishKind: .volume, finishValue: 115, stages: [
+            BrewStage(label: "低压润湿", duration: 5, priority: .pressure, pressure: 3.0, waitAfter: 3),
+            BrewStage(label: "低压长萃", duration: 32, priority: .pressure, pressure: 3.8),
+            BrewStage(label: "柔流收尾", duration: 10, priority: .flow, flow: 3.2)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000013")!, name: "Cafe Crema 美式长萃", notes: "大水量柔和长萃（约 130mL 泵水量），保留 Crema 与醇厚感，接近手冲/美式口感", roastTag: "超萃", brewTempC: 93,
+                    finishKind: .volume, finishValue: 130, stages: [
+            BrewStage(label: "温和预浸", duration: 5, priority: .pressure, pressure: 3.0),
+            BrewStage(label: "中压长萃", duration: 25, priority: .pressure, pressure: 5.0),
+            BrewStage(label: "尾段柔萃", duration: 10, priority: .pressure, pressure: 4.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000014")!, name: "Hyper 超萃手冲感", notes: "预浸后流量优先 4.5mL/s 模拟手冲滴滤节奏做大杯超萃，口感干净高甜", roastTag: "超萃", brewTempC: 92,
+                    finishKind: .volume, finishValue: 100, stages: [
+            BrewStage(label: "低压预浸", duration: 6, priority: .pressure, pressure: 3.5, waitAfter: 5),
+            BrewStage(label: "手冲感流量萃", duration: 20, priority: .flow, flow: 4.5)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000015")!, name: "厌氧发酵 · 极柔低扰", notes: "针对强发酵/厌氧处理豆：极低压力与极低流量减少发酵刺激与涩感释放", roastTag: "发酵处理", brewTempC: 90,
+                    finishKind: .volume, finishValue: 52, stages: [
+            BrewStage(label: "极低预浸", duration: 10, priority: .pressure, pressure: 2.0, waitAfter: 12),
+            BrewStage(label: "小流慢萃", duration: 20, priority: .flow, flow: 1.8),
+            BrewStage(label: "轻压收尾", duration: 8, priority: .pressure, pressure: 4.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000016")!, name: "拿铁拼配 · 坚果甜感", notes: "经典意式奶咖曲线：短预浸 + 8bar 醇厚主萃，突出坚果巧克力与油脂支撑奶泡", roastTag: "中深烘", brewTempC: 92,
+                    finishKind: .volume, finishValue: 56, stages: [
+            BrewStage(label: "快速预浸", duration: 5, priority: .pressure, pressure: 3.5, waitAfter: 4),
+            BrewStage(label: "醇厚主萃", duration: 16, priority: .pressure, pressure: 8.0),
+            BrewStage(label: "柔和收尾", duration: 8, priority: .pressure, pressure: 6.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000017")!, name: "低因咖啡 · 低温慢萃", notes: "低因豆易苦涩空散，89°C 低温配 2.2mL/s 小流量慢萃柔化口感", roastTag: "低因", brewTempC: 89,
+                    finishKind: .volume, finishValue: 50, stages: [
+            BrewStage(label: "低温预浸", duration: 8, priority: .pressure, pressure: 2.5, waitAfter: 6),
+            BrewStage(label: "小流主萃", duration: 24, priority: .flow, flow: 2.2),
+            BrewStage(label: "柔压尾段", duration: 6, priority: .pressure, pressure: 4.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000018")!, name: "Ristretto 深烘短萃", notes: "短水量高浓度（35mL 泵水量），深烘豆压苦涩提甜香，适合直接饮用或短奶咖", roastTag: "深烘", brewTempC: 89,
+                    finishKind: .volume, finishValue: 35, stages: [
+            BrewStage(label: "快速预浸", duration: 4, priority: .pressure, pressure: 3.0, waitAfter: 3),
+            BrewStage(label: "浓郁短萃", duration: 14, priority: .pressure, pressure: 7.5)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000019")!, name: "四段线性变压爬坡", notes: "流量预湿接压力阶梯爬坡至 9bar 再降至 5bar，模拟手拨变压杆爬升与泄压", roastTag: "中浅烘", brewTempC: 93,
+                    finishKind: .volume, finishValue: 64, stages: [
+            BrewStage(label: "流量预湿", duration: 5, priority: .flow, flow: 4.0),
+            BrewStage(label: "低恒压过渡", duration: 5, priority: .pressure, pressure: 4.0),
+            BrewStage(label: "峰值恒压", duration: 10, priority: .pressure, pressure: 9.0),
+            BrewStage(label: "尾段泄压", duration: 12, priority: .pressure, pressure: 5.0)
+        ]),
+        BrewProfile(id: UUID(uuidString: "10000000-0000-0000-0000-000000000020")!, name: "冰美式高浓前段", notes: "94°C 高温短水量集中萃前中段高浓液，直接浇冰保留香气不淡口", roastTag: "冰美式", brewTempC: 94,
+                    finishKind: .volume, finishValue: 48, stages: [
+            BrewStage(label: "预浸", duration: 4, priority: .pressure, pressure: 4.0),
+            BrewStage(label: "高温高浓萃取", duration: 14, priority: .pressure, pressure: 9.0),
+            BrewStage(label: "尾段收口", duration: 6, priority: .pressure, pressure: 7.0)
         ])
     ]
 }
@@ -190,7 +281,7 @@ public struct MachineConfig: Codable, Equatable, Sendable {
     public var brewBoilerEnabled: Bool = true
     public var steamBoilerEnabled: Bool = false
     public var heatingModeFullSpeed: Bool = true
-    public var manualBrewTimeS: Double = 10
+    public var manualBrewTimeS: Double = 4
     public var manualBrewPressureBar: Double = 9
     public var cleaningTimeS: Double = 5
     public var cleaningStandbyS: Double = 5

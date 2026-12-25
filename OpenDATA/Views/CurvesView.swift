@@ -10,6 +10,8 @@ private enum StudioCurveFilter: String, CaseIterable {
     case dark = "深烘"
     case medium = "中烘"
     case light = "浅烘"
+    case constant = "恒压"
+    case preinfusion = "预浸闷蒸"
     case superBrew = "超萃"
 
     func matches(_ p: BrewProfile) -> Bool {
@@ -19,7 +21,9 @@ private enum StudioCurveFilter: String, CaseIterable {
         case .dark: return tag.contains("深") && !tag.contains("中深")
         case .medium: return tag.contains("中")
         case .light: return tag.contains("浅")
-        case .superBrew: return tag.contains("超")
+        case .constant: return p.name.contains("恒压") || (p.stages.count == 1 && p.stages.first?.priority == .pressure)
+        case .preinfusion: return p.name.contains("预浸") || p.name.contains("闷蒸") || p.name.contains("Bloom") || p.stages.contains(where: { $0.waitAfter >= 6 })
+        case .superBrew: return tag.contains("超") || p.name.contains("超萃")
         }
     }
 }
@@ -358,8 +362,11 @@ struct CurveDetailView: View {
     let profile: BrewProfile
 
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var machine: MachineManager
     @Environment(\.colorScheme) private var scheme
     @State private var planExpanded = false
+    @State private var showBindConfirm = false
+    @State private var previewFocus: CurveMetric = .pressure
 
     private var liveProfile: BrewProfile {
         model.allProfiles.first(where: { $0.id == profile.id }) ?? profile
@@ -436,40 +443,65 @@ struct CurveDetailView: View {
                             .padding(.top, 8)
                     }
 
-                    // Stage target preview chart card
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("压力/流量曲线").font(.system(size: 14, weight: .medium)).foregroundColor(Theme.studioMuted(scheme))
-                        StageTargetChart(profile: p, accent: Theme.studioPrimary(scheme), height: 165)
-                    }
-                    .padding(EdgeInsets(top: 14, leading: 14, bottom: 12, trailing: 14))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .studioCardStyle(scheme: scheme)
-                    .padding(.top, 14)
-                    .padding(.bottom, 20)
+                    // Real time-axis target curve preview (matches live workbench style)
+                    ProfileTargetTimelineCard(profile: p, focusMetric: $previewFocus)
+                        .padding(.top, 14)
+                        .padding(.bottom, 16)
+
+                    Text("机身原生按泵水量（mL）到达目标自动停泵；按液重模式需连电子秤由 App 辅助保护。实线为开泵后的真实采样，虚线为目标。")
+                        .font(.caption2).foregroundColor(Theme.studioMuted(scheme))
+                        .padding(.bottom, 20)
                 }
                 .padding(EdgeInsets(top: 8, leading: 16, bottom: 0, trailing: 16))
             }
             .background(Theme.studioPage(scheme))
 
-            // Bottom CTA bar: 使用此曲线 (curve_use)
+            // Bottom CTA bar: 绑定机身按键 + 使用此曲线
             VStack(spacing: 0) {
                 Rectangle().fill(Theme.studioBorder(scheme)).frame(height: 1)
-                Button {
-                    model.openExtraction(profile: p)
-                } label: {
-                    Text("使用此曲线")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundColor(Theme.studioOnPrimary(scheme))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(Theme.studioPrimary(scheme))
+                HStack(spacing: 10) {
+                    Button { showBindConfirm = true } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "button.programmable").font(.system(size: 13))
+                            Text("绑定机身键").font(.system(size: 14, weight: .medium))
+                        }
+                        .foregroundColor(Theme.studioInk(scheme))
+                        .frame(height: 50)
+                        .padding(.horizontal, 14)
+                        .background(Theme.studioCard(scheme))
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.studioBorder(scheme)))
+                    }
+                    Button {
+                        model.openExtraction(profile: p)
+                    } label: {
+                        Text("使用此曲线")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(Theme.studioOnPrimary(scheme))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 50)
+                            .background(Theme.studioPrimary(scheme))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
             }
             .background(Theme.shellBg(scheme))
+            .confirmationDialog("绑定到机身冲煮物理按键？", isPresented: $showBindConfirm, titleVisibility: .visible) {
+                Button("确认绑定「\(p.name)」") {
+                    model.runAsyncAction("绑定曲线到机身按键", successText: "已绑定「\(p.name)」，按机身冲煮键即可直接运行") {
+                        try await machine.bindProfileToShortcut(p)
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("官方 DATA-S 仅支持一条曲线绑定到机身冲煮按键（出厂默认 Constant Pressure）。绑定后按机身物理键即可离线启动该曲线。")
+            }
+            .onAppear {
+                if p.stages.contains(where: { $0.priority == .pressure }) { previewFocus = .pressure } else { previewFocus = .flow }
+            }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -615,6 +647,26 @@ struct ProfileEditorView: View {
                         .font(.caption).foregroundColor(Color.orange).padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.warningBg).clipShape(RoundedRectangle(cornerRadius: 10))
                 }
 
+                Menu {
+                    ForEach(BrewProfile.presets) { tpl in
+                        Button("\(tpl.name)（\(Int(tpl.brewTempC))°C · \(tpl.stages.count)段）") {
+                            applyTemplate(tpl)
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Image(systemName: "doc.on.doc")
+                        Text("从内置经典曲线模板快速填充（共 \(BrewProfile.presets.count) 款）")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(Theme.studioInk(scheme))
+                    .padding(12)
+                    .background(Theme.studioCard(scheme)).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.studioBorder(scheme)))
+                }
+
                 VStack(spacing: 10) {
                     HStack { Text("名称").frame(width: 64, alignment: .leading).foregroundColor(Theme.muted); TextField("曲线名称", text: $draft.name).textFieldStyle(.roundedBorder) }
                     HStack { Text("标签").frame(width: 64, alignment: .leading).foregroundColor(Theme.muted); TextField("如：浅烘水洗 / 中深烘", text: $draft.roastTag).textFieldStyle(.roundedBorder) }
@@ -623,6 +675,9 @@ struct ProfileEditorView: View {
                         Text("按液重 (g)").tag(FinishKind.weight)
                         Text("按泵水量 (mL)").tag(FinishKind.volume)
                     }.pickerStyle(.segmented)
+                    if draft.finishKind == .weight {
+                        Text("提示：DATA-S 机身原生按泵水量停泵；按液重停机需要已连接电子秤。").font(.caption2).foregroundColor(.orange)
+                    }
                     VStack(alignment: .leading) {
                         Text("目标值：\(Int(draft.finishValue)) \(draft.finishKind == .weight ? "g" : "mL")").font(.subheadline.bold())
                         Slider(value: $draft.finishValue, in: draft.finishKind == .weight ? 10...120 : 20...220, step: 1).tint(Theme.studioPrimary(scheme))
@@ -636,9 +691,8 @@ struct ProfileEditorView: View {
                 .cardStyle()
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("阶段目标总览").font(.headline)
-                    StageTargetChart(profile: draft, accent: Theme.studioPrimary(scheme), height: 170, showsFootnote: false)
-                    Text("阶段目标示意，不代表实际时间走势。压力优先与流量优先互斥。").font(.caption2).foregroundStyle(Theme.muted)
+                    ProfileTargetTimelineCard(profile: draft, focusMetric: .constant(draft.stages.contains(where: { $0.priority == .flow }) ? .flow : .pressure))
+                    Text("目标曲线随下方阶段参数实时更新（虚线）。同一阶段内压力或流量优先二选一，不同阶段之间可自由混合压力段与流量段。").font(.caption2).foregroundStyle(Theme.muted)
                 }
                 .cardStyle()
 
@@ -719,10 +773,24 @@ struct ProfileEditorView: View {
         saved = false
     }
 
+    private func applyTemplate(_ tpl: BrewProfile) {
+        // Keep user's current name (or adopt template name if still default/empty), fill technique fields
+        draft.stages = tpl.stages
+        draft.brewTempC = tpl.brewTempC
+        draft.finishKind = tpl.finishKind
+        draft.finishValue = tpl.finishValue
+        draft.roastTag = tpl.roastTag
+        draft.notes = tpl.notes
+        draft.autoLink = false
+        if draft.name.isEmpty || draft.name == "未命名曲线" { draft.name = tpl.name + " 副本" }
+        saved = false
+        model.showToast("已套用「\(tpl.name)」参数模板，可继续微调后保存")
+    }
+
     private func saveTapped() {
         draft.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未命名曲线" : draft.name
         if draft.stages.last != nil { draft.stages[draft.stages.count - 1].waitAfter = 0 }
-        let errs = ProfileCompiler.validationErrors(draft, maxPressure: max(10.0, model.settings.maxAutoPressure), maxFlow: 8.0)
+        let errs = ProfileCompiler.validationErrors(draft, maxPressure: max(10.0, model.settings.maxAutoPressure), maxFlow: 10.0)
         if !errs.isEmpty { saveErrors = errs; return }
         saveErrors = []
         if isPresetSource { draft.id = UUID(); draft.isAI = false }
@@ -844,3 +912,67 @@ struct ProposalInboxView: View {
         }
     }
 }
+
+// MARK: - Real target curve preview on time axis (used by curve detail & editor)
+struct ProfileTargetTimelineCard: View {
+    var profile: BrewProfile
+    @Binding var focusMetric: CurveMetric
+    @Environment(\.colorScheme) private var scheme
+
+    private var hasPressure: Bool { profile.stages.contains(where: { $0.priority == .pressure }) }
+    private var hasFlow: Bool { profile.stages.contains(where: { $0.priority == .flow }) }
+    private var visible: Set<CurveMetric> {
+        var s: Set<CurveMetric> = []
+        if hasPressure { s.insert(.pressure) }
+        if hasFlow { s.insert(.flow) }
+        if s.isEmpty { s = [.pressure] }
+        return s
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("时间轴目标曲线").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.studioInk(scheme))
+                Spacer()
+                Text("总时长 ~\(profile.plannedWallDuration)s").font(.caption2.monospacedDigit()).foregroundColor(Theme.studioMuted(scheme))
+            }
+            HStack(spacing: 12) {
+                if hasPressure {
+                    Button { focusMetric = .pressure } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(CurveMetric.pressure.color(scheme)).frame(width: 7, height: 7)
+                            Text("压力目标 (bar)").font(.caption).foregroundColor(focusMetric == .pressure ? Theme.studioInk(scheme) : Theme.studioMuted(scheme))
+                        }
+                    }.buttonStyle(.plain)
+                }
+                if hasFlow {
+                    Button { focusMetric = .flow } label: {
+                        HStack(spacing: 4) {
+                            Circle().fill(CurveMetric.flow.color(scheme)).frame(width: 7, height: 7)
+                            Text("流量目标 (mL/s)").font(.caption).foregroundColor(focusMetric == .flow ? Theme.studioInk(scheme) : Theme.studioMuted(scheme))
+                        }
+                    }.buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            LiveCurveChartView(
+                profile: profile,
+                samples: [],
+                visibleMetrics: visible,
+                focusMetric: $focusMetric,
+                showTargets: true,
+                showStageLabels: true,
+                showEndpointLabels: false,
+                fixedAxes: false,
+                initialTimeSeconds: max(40, Double(profile.plannedWallDuration) + 8),
+                referenceSamples: [],
+                height: 205
+            )
+            Text("横轴为真实萃取时间轴（含关泵浸泡段），开泵后实测曲线将以实线叠加。")
+                .font(.caption2).foregroundColor(Theme.studioMuted(scheme))
+        }
+        .padding(14)
+        .studioCardStyle(scheme: scheme)
+    }
+}
+

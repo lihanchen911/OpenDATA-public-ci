@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var showTodayBeanMenu = false
     @State private var slotManageTarget: Int? = nil
     @State private var freeVarMode: StagePriority = .pressure
+    @AppStorage("opendata.home.viewMode") private var homeViewMode = "machine"
 
     private var hasMachine: Bool { machine.isConnected || machine.isMockMode }
 
@@ -20,20 +21,68 @@ struct HomeView: View {
         model.shots.first?.profileSnapshot
     }
 
+    private var homeModeSwitchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 3) {
+                Button {
+                    homeViewMode = "machine"
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "gauge.medium").font(.system(size: 10, weight: .semibold))
+                        Text("机器仪表盘").font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundColor(homeViewMode == "machine" ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(homeViewMode == "machine" ? Theme.studioPrimary(scheme) : Color.clear)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                Button {
+                    homeViewMode = "curves"
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "waveform.path.ecg").font(.system(size: 10, weight: .semibold))
+                        Text("实时曲线图").font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundColor(homeViewMode == "curves" ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(homeViewMode == "curves" ? Theme.studioPrimary(scheme) : Color.clear)
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("homeCurveModeBtn")
+            }
+            .padding(2)
+            .background(Theme.studioCard(scheme))
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(Theme.studioBorder(scheme), lineWidth: 1))
+            Spacer()
+            Text(homeViewMode == "machine" ? "点预设卡进曲线工作台 · 开泵自动出曲线图" : "")
+                .font(.system(size: 10)).foregroundColor(Theme.studioMuted(scheme))
+        }
+        .padding(.horizontal, 14).padding(.top, 6).padding(.bottom, 2)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            GeometryReader { geo in
-                let isLand = geo.size.width > geo.size.height
-                let vTop: CGFloat = isLand ? (geo.size.height <= 520 ? 1 : 4) : 4
-                let vBot: CGFloat = isLand ? 8 : 16
-                ScrollView {
-                    contentBody(size: geo.size)
-                        .frame(minHeight: max(0, geo.size.height - vTop - vBot), alignment: .top)
-                        .padding(EdgeInsets(top: vTop, leading: isLand ? 12 : 22, bottom: vBot, trailing: isLand ? 12 : 22))
+            if homeViewMode == "curves" {
+                ExtractionRunningView(embeddedInHome: true, onExitEmbedded: { homeViewMode = "machine" })
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                homeModeSwitchBar
+                GeometryReader { geo in
+                    let isLand = geo.size.width > geo.size.height
+                    let vTop: CGFloat = isLand ? 2 : 4
+                    let vBot: CGFloat = isLand ? 8 : 16
+                    ScrollView {
+                        contentBody(size: geo.size)
+                            .frame(minHeight: max(0, geo.size.height - vTop - vBot), alignment: .top)
+                            .padding(EdgeInsets(top: vTop, leading: isLand ? 12 : 22, bottom: vBot, trailing: isLand ? 12 : 22))
+                    }
+                    .scrollIndicators(isLand ? .hidden : .visible)
                 }
-                .scrollIndicators(isLand ? .hidden : .visible)
+                .background(Theme.studioPage(scheme))
             }
-            .background(Theme.studioPage(scheme))
 
             // HomeFragment emergencyStop: shown while shot active, pinned at bottom of Home
             if machine.isBrewingLikeState {
@@ -55,6 +104,9 @@ struct HomeView: View {
         }
         .background(Theme.studioPage(scheme))
         .sheet(isPresented: $showTodayBeanMenu) { TodayBeanMenuSheet(onOpenBeansTab: { showTodayBeanMenu = false; onSelectTab(.beans) }) }
+        .onChange(of: machine.isBrewingLikeState) { brewing in
+            if brewing { homeViewMode = "curves" }
+        }
         .sheet(item: Binding(
             get: { slotManageTarget.map { SlotID(id: $0) } },
             set: { slotManageTarget = $0?.id }
