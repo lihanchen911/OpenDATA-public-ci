@@ -1,0 +1,88 @@
+name: Clean Release IPA M13
+on:
+  push:
+    branches: ['release-v0.4.0-m13']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-13
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode and xcodegen
+        run: |
+          ls -d /Applications/Xcode_*.app || true
+          if [ -d /Applications/Xcode_15.4.app ]; then
+            TARGET=/Applications/Xcode_15.4.app
+          elif [ -d /Applications/Xcode_16.4.app ]; then
+            TARGET=/Applications/Xcode_16.4.app
+          else
+            TARGET=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1)
+            if [ -z "$TARGET" ]; then TARGET=$(ls -d /Applications/Xcode_*.app | tail -1); fi
+          fi
+          echo "Using $TARGET"
+          sudo xcode-select -s "$TARGET/Contents/Developer" || true
+          xcodebuild -version
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release app
+        run: |
+          mkdir -p build
+          set +e
+          xcodebuild build \
+            -project OpenDATA.xcodeproj \
+            -scheme OpenDATA \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/DerivedData \
+            > build/release_build.log 2>&1
+          RC=$?
+          echo "BUILD_RC=$RC"
+          mkdir -p build/logs_out
+          cp build/release_build.log build/logs_out/ 2>/dev/null || true
+          if [ "$RC" -ne 0 ]; then
+            grep -E "error:" build/release_build.log | head -n 100
+            tail -n 50 build/release_build.log
+          else
+            tail -n 15 build/release_build.log
+          fi
+          exit $RC
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p build/Payload
+          APP_DIR=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "App bundle: $APP_DIR"
+          cp -R "$APP_DIR" build/Payload/
+          (cd build && zip -qr OpenDATA-unsigned.ipa Payload)
+          ls -la build/OpenDATA-unsigned.ipa
+          shasum -a 256 build/OpenDATA-unsigned.ipa > build/OpenDATA-SHA256.txt
+          cat build/OpenDATA-SHA256.txt
+          cp build/OpenDATA-SHA256.txt build/logs_out/
+
+      - name: Upload IPA and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenDATA-fixed-v0.4.0-m13-ipa
+          path: |
+            build/OpenDATA-unsigned.ipa
+            build/OpenDATA-SHA256.txt
+            build/logs_out/*
+          if-no-files-found: ignore
+          retention-days: 7
