@@ -20,7 +20,13 @@ final class LocalMCPServer: ObservableObject {
     var callTool: ((String, [String: Any]) async -> String)?
 
     init() {
-        token = KeychainStore.read("openmcp.token") ?? Self.generateToken()
+        if let saved = KeychainStore.read("openmcp.token"), !saved.isEmpty {
+            token = saved
+        } else {
+            let generated = Self.generateToken()
+            KeychainStore.save(generated, account: "openmcp.token")
+            token = generated
+        }
     }
 
     static func generateToken() -> String {

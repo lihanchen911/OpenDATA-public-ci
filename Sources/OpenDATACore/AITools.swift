@@ -132,15 +132,17 @@ public enum MCPProtocolCodec {
     }
 
     public static func success(id: JSONValue, result: JSONValue) -> Data {
-        (try? .object(["jsonrpc": .string("2.0"), "id": id, "result": result]).data()) ?? Data()
+        let obj = JSONValue.object(["jsonrpc": .string("2.0"), "id": id, "result": result])
+        return (try? obj.data()) ?? Data()
     }
 
     public static func error(id: JSONValue, code: Int, message: String) -> Data {
-        (try? .object([
+        let obj = JSONValue.object([
             "jsonrpc": .string("2.0"),
             "id": id,
             "error": .object(["code": .number(Double(code)), "message": .string(message)])
-        ]).data()) ?? Data()
+        ])
+        return (try? obj.data()) ?? Data()
     }
 
     public static func toolResult(_ value: JSONValue, isError: Bool = false) -> JSONValue {

@@ -368,7 +368,7 @@ public enum FF55Codec {
         name.hasPrefix("BGM_") || name.hasPrefix("Milo")
     }
 
-    private static func cleanASCII(_ bytes: ArraySlice<UInt8>) -> String {
+    private static func cleanASCII<S: Sequence>(_ bytes: S) -> String where S.Element == UInt8 {
         let filtered = bytes.filter { $0 >= 0x20 && $0 <= 0x7E }
         return String(decoding: filtered, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
