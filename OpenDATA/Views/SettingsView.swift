@@ -11,9 +11,15 @@ struct SettingsView: View {
     @EnvironmentObject private var mcp: LocalMCPServer
 
     @State private var apiKeyInput = ""
+    @State private var showKeyPlaintext = false
+    @State private var showAIAdvanced = false
+    @State private var showClearKeyConfirm = false
+    @FocusState private var aiFieldFocus: AIField?
     @State private var testingAI = false
     @State private var aiTestResult = ""
     @State private var aiConfiguredIDs: Set<String> = []
+
+    private enum AIField: Hashable { case key, model, url }
     @State private var mcpEnabled = UserDefaults.standard.bool(forKey: "mcpEnabled")
     @State private var scaleBridgeOn = false
     @State private var grinderBridgeOn = false
@@ -22,6 +28,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section {
                     Picker("外观模式", selection: $model.settings.appearanceMode) {
@@ -138,151 +145,211 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    // 1. 选择服务商（2 列网格一屏看全，绿点表示已保存 Key）
                     VStack(alignment: .leading, spacing: 8) {
-                        Picker("AI 服务商", selection: $model.settings.aiProviderID) {
-                            ForEach(AIProviderCatalog.presets) { p in
-                                Text(p.title).tag(p.id)
-                            }
+                        HStack {
+                            Text("1. 选择服务商")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                            Spacer(minLength: 0)
+                            Circle().fill(Theme.readyGreen).frame(width: 7, height: 7)
+                            Text("已存 Key").font(.caption2).foregroundStyle(Theme.muted)
                         }
-                        .onChange(of: model.settings.aiProviderID) { _ in
-                            apiKeyInput = ""
-                            aiTestResult = ""
-                            model.ai.refreshKeyState()
-                            refreshAIKeyStatus()
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                            ForEach(AIProviderCatalog.presets) { p in
+                                providerChip(p)
+                            }
                         }
                         Text(model.settings.aiPreset.note)
                             .font(.caption2).foregroundStyle(Theme.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    if !aiConfiguredIDs.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("已存 Key 的服务商（点击直接切换）").font(.caption).foregroundStyle(Theme.muted)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(AIProviderCatalog.presets) { p in
-                                        if aiConfiguredIDs.contains(p.id) {
-                                            let isCur = model.settings.aiProviderID == p.id
-                                            Button {
-                                                model.settings.aiProviderID = p.id
-                                                apiKeyInput = ""
-                                                aiTestResult = ""
-                                                model.ai.refreshKeyState()
-                                            } label: {
-                                                HStack(spacing: 4) {
-                                                    Image(systemName: isCur ? "checkmark.circle.fill" : "key.fill").font(.caption2)
-                                                    Text(p.shortTitle).font(.caption)
-                                                }
-                                                .padding(.horizontal, 10).padding(.vertical, 6)
-                                                .background(isCur ? accentTint.opacity(0.14) : Color.clear)
-                                                .foregroundColor(isCur ? accentTint : Color.primary)
-                                                .clipShape(Capsule())
-                                                .overlay(Capsule().stroke(isCur ? accentTint : Color.gray.opacity(0.3), lineWidth: 1))
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
+                    // 2. 填写 API Key（获取链接在旁，粘贴/显隐方便，输入即自动保存不丢字）
                     VStack(alignment: .leading, spacing: 8) {
-                        Picker("接口协议", selection: $model.settings.aiProtocolKind) {
-                            Text("OpenAI 兼容").tag("openai")
-                            Text("Anthropic Claude").tag("anthropic")
-                        }
-                        .pickerStyle(.segmented)
-                        SecureField(model.settings.aiPreset.keyPlaceholder, text: $apiKeyInput)
-                            .autocapitalization(.none).disableAutocorrection(true)
-                        HStack(spacing: 10) {
-                            Button("保存 Key") {
-                                if apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    model.showToast("请先输入要保存的 API Key")
-                                } else {
-                                    model.ai.saveAPIKey(apiKeyInput)
-                                    apiKeyInput = ""
-                                    refreshAIKeyStatus()
-                                    model.showToast("\(model.settings.aiProviderShortTitle) API Key 已保存到钥匙串")
-                                }
-                            }.buttonStyle(.bordered).tint(accentTint)
-                            if model.ai.hasAPIKey {
-                                Button("清除") {
-                                    model.ai.saveAPIKey("")
-                                    refreshAIKeyStatus()
-                                    model.showToast("已清除当前服务商 Key")
-                                }.buttonStyle(.bordered)
-                            }
+                        HStack {
+                            Text("2. 填写 API Key")
+                                .font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
                             Spacer(minLength: 0)
-                            Text(model.ai.hasAPIKey ? "当前 Key 已保存" : "当前未存 Key")
-                                .font(.caption2)
-                                .foregroundColor(model.ai.hasAPIKey ? Theme.readyGreen : Theme.muted)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextField("API Base URL（自定义可改）", text: $model.settings.aiBaseURL, prompt: Text("https://api.example.com/v1"))
-                            .keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
-                            .font(.callout.monospaced())
-                        TextField("模型名称（可手填模型 ID 或 ep-接入点）", text: $model.settings.aiModel, prompt: Text("例如 deepseek-chat"))
-                            .autocapitalization(.none).disableAutocorrection(true)
-                            .font(.callout.monospaced())
-                        if !model.settings.aiPreset.models.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(model.settings.aiPreset.models, id: \.self) { m in
-                                        let selected = model.settings.aiModel == m
-                                        Button {
-                                            model.settings.aiModel = m
-                                        } label: {
-                                            Text(m)
-                                                .font(.caption2.monospaced())
-                                                .padding(.horizontal, 9).padding(.vertical, 6)
-                                                .background(selected ? accentTint : Color.gray.opacity(0.12))
-                                                .foregroundColor(selected ? Color.white : Color.primary)
-                                                .clipShape(Capsule())
-                                        }.buttonStyle(.plain)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 12) {
-                            Button(testingAI ? "测试中…" : "测试连接") {
-                                if !apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                    model.ai.saveAPIKey(apiKeyInput)
-                                    apiKeyInput = ""
-                                    refreshAIKeyStatus()
-                                }
-                                testingAI = true
-                                aiTestResult = ""
-                                Task { @MainActor in
-                                    let r = await model.testAIConnection()
-                                    aiTestResult = r
-                                    testingAI = false
-                                }
-                            }
-                            .disabled(testingAI)
-                            .buttonStyle(.bordered)
                             if !model.settings.aiPreset.helpURL.isEmpty, let helpURL = URL(string: model.settings.aiPreset.helpURL) {
-                                Link("获取 / 管理 Key ↗", destination: helpURL).font(.caption)
+                                Link("去官网获取 Key ↗", destination: helpURL).font(.caption)
                             }
-                            Spacer(minLength: 0)
                         }
+
+                        HStack(spacing: 8) {
+                            Group {
+                                if showKeyPlaintext {
+                                    TextField(model.settings.aiPreset.keyPlaceholder, text: $apiKeyInput)
+                                        .focused($aiFieldFocus, equals: .key)
+                                } else {
+                                    SecureField(model.settings.aiPreset.keyPlaceholder, text: $apiKeyInput)
+                                        .focused($aiFieldFocus, equals: .key)
+                                }
+                            }
+                            .font(.body.monospaced())
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+
+                            if !apiKeyInput.isEmpty {
+                                Button { showKeyPlaintext.toggle() } label: {
+                                    Image(systemName: showKeyPlaintext ? "eye.slash" : "eye")
+                                        .font(.subheadline).foregroundStyle(Theme.muted)
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if UIPasteboard.general.hasStrings {
+                                Button {
+                                    let clip = UIPasteboard.general.string ?? ""
+                                    apiKeyInput = clip
+                                    applyKeyInputToKeychain()
+                                    aiFieldFocus = nil
+                                    model.showToast(clip.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "剪贴板为空" : "已粘贴并自动保存 Key")
+                                } label: {
+                                    Text("粘贴").font(.caption.weight(.medium)).foregroundColor(accentTint)
+                                        .padding(.horizontal, 9).padding(.vertical, 5)
+                                        .background(accentTint.opacity(0.12)).clipShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Color.gray.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
+                        .onChange(of: apiKeyInput) { _ in
+                            applyKeyInputToKeychain()
+                        }
+
+                        HStack(spacing: 6) {
+                            if model.ai.hasAPIKey {
+                                Image(systemName: "checkmark.circle.fill").font(.caption2).foregroundColor(Theme.readyGreen)
+                                Text(apiKeyInput.isEmpty ? "原 Key 仍保留在钥匙串（尾号 \(apiKeySuffix)），输入新 Key 即替换" : "已自动保存到钥匙串（尾号 \(apiKeySuffix)）")
+                                    .font(.caption2).foregroundColor(Theme.readyGreen)
+                                Spacer(minLength: 0)
+                                Button("清除 Key") { showClearKeyConfirm = true }
+                                    .font(.caption2).buttonStyle(.plain).foregroundStyle(Theme.dangerRed)
+                            } else if !apiKeyInput.isEmpty {
+                                Text("正在输入…")
+                                    .font(.caption2).foregroundStyle(Theme.muted)
+                                Spacer(minLength: 0)
+                            } else {
+                                Text("粘贴或输入后自动保存到本机钥匙串")
+                                    .font(.caption2).foregroundStyle(Theme.muted)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+
+                    // 3. 选择模型（胶囊全部平铺换行展示，不藏进横向滚动）
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("3. 选择模型")
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.muted)
+                        TextField("", text: $model.settings.aiModel,
+                                  prompt: Text(model.settings.aiPreset.model.isEmpty ? "必填：输入模型 ID，如 deepseek-chat / gpt-4o" : "模型名称：可手填，或点下方推荐模型").font(.callout))
+                            .focused($aiFieldFocus, equals: .model)
+                            .autocapitalization(.none).disableAutocorrection(true)
+                            .font(.callout.monospaced())
+                            .padding(.horizontal, 12).padding(.vertical, 9)
+                            .background(Color.gray.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
+
+                        if !model.settings.aiPreset.models.isEmpty {
+                            AIChipFlow(spacing: 6) {
+                                ForEach(model.settings.aiPreset.models, id: \.self) { m in
+                                    let selected = model.settings.aiModel == m
+                                    Button {
+                                        model.settings.aiModel = m
+                                    } label: {
+                                        Text(m)
+                                            .font(.caption2.monospaced())
+                                            .padding(.horizontal, 10).padding(.vertical, 6)
+                                            .background(selected ? accentTint : Color.gray.opacity(0.12))
+                                            .foregroundColor(selected ? Color.white : Color.primary)
+                                            .clipShape(Capsule())
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. 接口地址与协议（普通服务商默认折叠；自定义接口自动展开）
+                    DisclosureGroup(isExpanded: $showAIAdvanced) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Picker("接口协议", selection: $model.settings.aiProtocolKind) {
+                                Text("OpenAI 兼容").tag("openai")
+                                Text("Anthropic Claude").tag("anthropic")
+                            }
+                            .pickerStyle(.segmented)
+
+                            TextField("API Base URL", text: $model.settings.aiBaseURL,
+                                      prompt: Text("https://api.example.com/v1"))
+                                .focused($aiFieldFocus, equals: .url)
+                                .keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true)
+                                .font(.callout.monospaced())
+                                .padding(.horizontal, 12).padding(.vertical, 9)
+                                .background(Color.gray.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 10))
+
+                            Text("支持填根域名、…/v1 或完整 /chat/completions、/v1/messages 地址，App 会自动补全请求路径。")
+                                .font(.caption2).foregroundStyle(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if model.settings.aiProviderID != "custom" {
+                                HStack {
+                                    Spacer(minLength: 0)
+                                    Button("恢复官方默认接口与模型") {
+                                        let p = model.settings.aiPreset
+                                        model.settings.aiBaseURL = p.baseURL
+                                        model.settings.aiModel = p.model
+                                        model.settings.aiProtocolKind = p.protocolKind.rawValue
+                                        model.showToast("已恢复 \(p.shortTitle) 默认接口与模型")
+                                    }
+                                    .font(.caption).buttonStyle(.bordered)
+                                }
+                            }
+                        }
+                        .padding(.top, 8)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(model.settings.aiProviderID == "custom" ? "接口地址与协议（自定义接口必填）" : "接口地址与协议（高级，默认无需改）")
+                                .font(.subheadline)
+                            Text(model.settings.aiBaseURL.isEmpty ? "尚未填写 Base URL" : model.settings.aiBaseURL)
+                                .font(.caption2.monospaced()).foregroundStyle(Theme.muted).lineLimit(1)
+                        }
+                    }
+
+                    // 5. 测试连接主按钮与结果反馈
+                    VStack(alignment: .leading, spacing: 8) {
+                        Button {
+                            runAITest()
+                        } label: {
+                            HStack(spacing: 8) {
+                                if testingAI {
+                                    ProgressView().tint(.white)
+                                }
+                                Text(testingAI ? "正在测试 \(model.settings.aiProviderShortTitle)…" : "测试连接")
+                                    .font(.body.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 40)
+                        }
+                        .buttonStyle(.borderedProminent).tint(accentTint)
+
                         if !aiTestResult.isEmpty {
-                            Text(aiTestResult)
-                                .font(.caption2)
-                                .foregroundColor(aiTestResult.contains("连接成功") ? Theme.readyGreen : Theme.dangerRed)
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: aiTestResult.contains("连接成功") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .font(.caption).foregroundColor(aiTestResult.contains("连接成功") ? Theme.readyGreen : Theme.dangerRed)
+                                Text(aiTestResult)
+                                    .font(.caption)
+                                    .foregroundColor(aiTestResult.contains("连接成功") ? Theme.readyGreen : Theme.dangerRed)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
 
                     Toggle("萃取完成后自动请求 AI 复盘（需已配置 Key）", isOn: $model.settings.autoReviewAfterShot)
-                    Text("隐私说明：开启 AI 后，你的提问、相关曲线文档、所选历史采样摘要会发送至你选择的 \(model.settings.aiPreset.title) 服务器；不会自动把聊天记录写入机器。各服务商的 Key 按服务商分开保存在本机 iOS 钥匙串中。")
+                    Text("隐私说明：开启 AI 后，你的提问、相关曲线文档、所选历史采样摘要会发送至你选择的 \(model.settings.aiPreset.title) 服务器；不会自动把聊天记录写入机器。各服务商的 Key 按服务商分开保存在本机 iOS 钥匙串中，切换服务商互不影响。")
                         .font(.caption2).foregroundStyle(Theme.muted)
                 } header: {
                     Label("AI 助手（DATA.AI）", systemImage: "sparkles").font(.subheadline.bold())
                 }
+                .id("aiProviderSection")
 
                 Section {
                     Toggle("开启 Open MCP 局域网服务", isOn: Binding(
@@ -333,7 +400,7 @@ struct SettingsView: View {
                     HStack {
                         Text("版本").font(.subheadline)
                         Spacer()
-                        Text("0.3.6 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
+                        Text("0.3.7 (温豆季 DATA-S × Studio UI) · GPL-2.0").font(.caption).foregroundStyle(Theme.muted)
                     }
                     Text("本 App 基于 OpenHOYI（GPL-2.0-only）的界面、图标、表盘、提示词与工具/权限架构移植并适配温豆季 DATA-S，非 OpenHOYI 或温豆季官方出品。协议实现参考公开开源社区资料，尚未经你的真机全面回归，请先使用演示模式和小粉量测试。")
                         .font(.caption2).foregroundStyle(Theme.muted)
@@ -350,11 +417,33 @@ struct SettingsView: View {
                 model.ai.app = model
                 model.ai.refreshKeyState()
                 refreshAIKeyStatus()
+                loadCurrentProviderKey()
+                handleAIScrollRequest(proxy: proxy)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("opendata.openAISettings"))) { _ in
+                loadCurrentProviderKey()
+                handleAIScrollRequest(proxy: proxy)
+            }
+            .confirmationDialog("确定清除 \(model.settings.aiProviderShortTitle) 已保存的 API Key？", isPresented: $showClearKeyConfirm, titleVisibility: .visible) {
+                Button("清除 Key", role: .destructive) {
+                    model.ai.saveAPIKey("")
+                    apiKeyInput = ""
+                    aiTestResult = ""
+                    refreshAIKeyStatus()
+                    model.showToast("已清除当前服务商 Key")
+                }
+                Button("取消", role: .cancel) {}
+            }
             }
         }
     }
 
     private var accentTint: Color { Theme.accent(model.settings.accentName) }
+
+    private var apiKeySuffix: String {
+        let key = model.ai.getAPIKey()
+        return key.count <= 4 ? key : String(key.suffix(4))
+    }
 
     private func refreshAIKeyStatus() {
         var ids = Set<String>()
@@ -362,5 +451,135 @@ struct SettingsView: View {
             ids.insert(p.id)
         }
         aiConfiguredIDs = ids
+    }
+
+    /// 切换服务商：先改 providerID 再回填该家已存 Key（此时 getAPIKey() 已是新家的值，不会误写覆盖）
+    private func selectProvider(_ p: AIProviderPreset) {
+        if model.settings.aiProviderID != p.id {
+            model.settings.aiProviderID = p.id
+        }
+        loadCurrentProviderKey()
+        aiTestResult = ""
+        showAIAdvanced = (p.id == "custom")
+        model.ai.refreshKeyState()
+        refreshAIKeyStatus()
+    }
+
+    private func loadCurrentProviderKey() {
+        apiKeyInput = model.ai.getAPIKey()
+        aiFieldFocus = nil
+        if model.settings.aiProviderID == "custom" {
+            showAIAdvanced = true
+        }
+    }
+
+    /// 仅当输入了非空且与当前已存 Key 不同步的文本时写入钥匙串；清空输入框不删除已存 Key（删除走「清除 Key」确认）
+    private func applyKeyInputToKeychain() {
+        let trimmed = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != model.ai.getAPIKey() else { return }
+        model.ai.saveAPIKey(trimmed)
+        refreshAIKeyStatus()
+    }
+
+    private func runAITest() {
+        applyKeyInputToKeychain()
+        aiFieldFocus = nil
+        guard model.ai.hasAPIKey else {
+            aiTestResult = "请先填写或粘贴 API Key（可点上方「去官网获取 Key」申请）。"
+            return
+        }
+        guard !model.settings.aiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showAIAdvanced = true
+            aiTestResult = "请先填写 API Base URL 接口地址。"
+            return
+        }
+        guard !model.settings.aiModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            aiTestResult = "请先填写或点选一个模型名称后再测试。"
+            return
+        }
+        testingAI = true
+        aiTestResult = ""
+        Task { @MainActor in
+            let r = await model.testAIConnection()
+            aiTestResult = r
+            testingAI = false
+        }
+    }
+
+    private func handleAIScrollRequest(proxy: ScrollViewProxy) {
+        guard UserDefaults.standard.bool(forKey: "opendata.pendingAISectionScroll") else { return }
+        UserDefaults.standard.set(false, forKey: "opendata.pendingAISectionScroll")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            withAnimation {
+                proxy.scrollTo("aiProviderSection", anchor: .top)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func providerChip(_ p: AIProviderPreset) -> some View {
+        let isCur = model.settings.aiProviderID == p.id
+        let configured = aiConfiguredIDs.contains(p.id)
+        Button {
+            selectProvider(p)
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(configured ? Theme.readyGreen : Color.gray.opacity(0.35))
+                    .frame(width: 7, height: 7)
+                Text(p.shortTitle)
+                    .font(.caption.weight(isCur ? .semibold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if p.id == "custom" {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 9)).opacity(0.75)
+                }
+            }
+            .frame(maxWidth: .infinity).frame(height: 32)
+            .background(isCur ? accentTint : Color.gray.opacity(0.11))
+            .foregroundColor(isCur ? Color.white : Color.primary)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// 简单自适应流式布局（iOS 16 兼容）：模型胶囊按宽度自动换行全部展示
+private struct AIChipFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowH: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x + size.width > width, x > 0 {
+                x = 0
+                y += rowH + spacing
+                rowH = 0
+            }
+            x += size.width + spacing
+            rowH = max(rowH, size.height)
+        }
+        return CGSize(width: width, height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowH: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX {
+                x = bounds.minX
+                y += rowH + spacing
+                rowH = 0
+            }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowH = max(rowH, size.height)
+        }
     }
 }

@@ -109,6 +109,12 @@ struct RootView: View {
         .onChange(of: model.settings.showBeansInNav) { v in if !v && destination == .beans { destination = .home } }
         .onChange(of: model.settings.showScaleInNav) { v in if !v && destination == .scale { destination = .home } }
         .onChange(of: model.settings.showGrinderInNav) { v in if !v && destination == .grinder { destination = .home } }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("opendata.openAISettings"))) { _ in
+            model.isAIChatPresented = false
+            if !model.isExtractionVisible {
+                destination = .settings
+            }
+        }
     }
 
     @ViewBuilder

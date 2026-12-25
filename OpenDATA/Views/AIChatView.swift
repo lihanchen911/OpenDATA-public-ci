@@ -116,9 +116,27 @@ struct AIChatView: View {
                     .font(.subheadline).foregroundStyle(Theme.muted).lineSpacing(4)
 
                 if !ai.hasAPIKey {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("尚未配置 AI 服务商 API Key").font(.subheadline.bold())
-                        Text("到「设置 → AI 助手」选择服务商并填入 Key 后即可对话；也可直接浏览上面的模板查看提示词格式。").font(.caption).foregroundStyle(Theme.muted)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "key.horizontal")
+                            Text("尚未配置 AI 服务商 Key").font(.subheadline.bold())
+                        }
+                        Text("支持 DeepSeek、豆包、Kimi、智谱、通义、Claude、OpenAI、Gemini、硅基流动及自定义接口，填入 Key 即可开始对话。")
+                            .font(.caption).foregroundStyle(Theme.muted).lineSpacing(3)
+                        Button {
+                            UserDefaults.standard.set(true, forKey: "opendata.pendingAISectionScroll")
+                            model.isAIChatPresented = false
+                            NotificationCenter.default.post(name: Notification.Name("opendata.openAISettings"), object: nil)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("去选择服务商并填写 Key")
+                                Image(systemName: "arrow.right")
+                            }
+                            .font(.caption.weight(.semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 14).frame(height: 34)
+                            .background(accent.accent).clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }.cardStyle()
                 }
 
