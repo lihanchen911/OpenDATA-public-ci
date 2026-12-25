@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 // MARK: - BOOKOO Motto80 (MT80) 官方开放 BLE GATT 协议纯函数层
 // 依据 BOOKOO 官方开源 SDK：BooKooCode/OpenSource · bookoo_motto80/README.zh-CN.md (MIT)
@@ -348,8 +349,17 @@ public enum Moto80Protocol {
         serialize(["request": [module: body]])
     }
 
+    /// Darwin Foundation 中 NSNumber(0/1) 会因桥接导致 `is Bool` 返回 true，必须用 CFBoolean 类型 ID 精确区分。
+    static func isJSONBoolean(_ v: Any) -> Bool {
+        if type(of: v) == Bool.self { return true }
+        if let n = v as? NSNumber {
+            return CFGetTypeID(n as CFTypeRef) == CFBooleanGetTypeID()
+        }
+        return false
+    }
+
     public static func intValue(_ v: Any?) -> Int? {
-        guard let v = v, !(v is Bool) else { return nil }
+        guard let v = v, !isJSONBoolean(v) else { return nil }
         if let i = v as? Int { return i }
         if let n = v as? NSNumber { return n.intValue }
         if let d = v as? Double { return Int(d) }
@@ -358,7 +368,8 @@ public enum Moto80Protocol {
     }
 
     public static func boolValue(_ v: Any?) -> Bool? {
-        guard let v = v, v is Bool else { return nil }
+        guard let v = v, isJSONBoolean(v) else { return nil }
+        if let n = v as? NSNumber { return n.boolValue }
         return v as? Bool
     }
 
@@ -428,7 +439,7 @@ public enum Moto80Protocol {
             case "selectPreset":
                 guard let n = intValue(v), (-1...9).contains(n) else { return false }
             case "cupDetect", "autoStop", "fastClean":
-                guard v is Bool else { return false }
+                guard boolValue(v) != nil else { return false }
             default:
                 return false
             }

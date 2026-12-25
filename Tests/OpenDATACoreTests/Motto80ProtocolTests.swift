@@ -241,4 +241,22 @@ final class Moto80ProtocolTests: XCTestCase {
         XCTAssertEqual(sections[1].lower, 400)
         XCTAssertEqual(sections[1].upper, 480)
     }
+
+    // 14. 数值 0/1 与布尔的严格区分（防 Darwin NSNumber 桥接把 index=0/1 判为 Bool 而丢弃预设）
+    func testNumericZeroOneVersusBoolean() {
+        XCTAssertEqual(Moto80Protocol.intValue(NSNumber(value: 0)), 0)
+        XCTAssertEqual(Moto80Protocol.intValue(NSNumber(value: 1)), 1)
+        XCTAssertEqual(Moto80Protocol.intValue(0), 0)
+        XCTAssertEqual(Moto80Protocol.intValue(1), 1)
+        XCTAssertNil(Moto80Protocol.intValue(NSNumber(value: true)))
+        XCTAssertNil(Moto80Protocol.intValue(true))
+        XCTAssertNil(Moto80Protocol.boolValue(NSNumber(value: 0)))
+        XCTAssertNil(Moto80Protocol.boolValue(NSNumber(value: 1)))
+        XCTAssertEqual(Moto80Protocol.boolValue(NSNumber(value: true)), true)
+        XCTAssertEqual(Moto80Protocol.boolValue(NSNumber(value: false)), false)
+        XCTAssertNil(Moto80Protocol.geneSettingSet(["selectPreset": true]))
+        XCTAssertNotNil(Moto80Protocol.geneSettingSet(["selectPreset": 1]))
+        XCTAssertNil(Moto80Protocol.geneSettingSet(["cupDetect": 0]))
+        XCTAssertNotNil(Moto80Protocol.geneSettingSet(["cupDetect": true]))
+    }
 }
