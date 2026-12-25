@@ -49,7 +49,7 @@ struct AIChatView: View {
                 inputBar
             }
             .background(Color(hex: 0xF2F2EF))
-            .navigationTitle("HOYI.AI")
+            .navigationTitle("DATA.AI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -122,7 +122,7 @@ struct AIChatView: View {
                     }.cardStyle()
                 }
 
-                Text("试试这些入口（与 OpenHOYI 模板一致）：").font(.subheadline.bold())
+                Text("试试这些入口：").font(.subheadline.bold())
                 ForEach(OHAIPolicy.templates) { t in
                     Button { applyTemplate(t) } label: {
                         HStack {
@@ -142,7 +142,7 @@ struct AIChatView: View {
     private var inputBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 8) {
-                PromptTextField(placeholder: "和 HOYI.AI 说说豆子、口感或想调的效果…", text: $input, pendingCursor: $pendingCursor, onSubmit: sendCurrent)
+                PromptTextField(placeholder: "和 DATA.AI 说说豆子、口感或想调的效果…", text: $input, pendingCursor: $pendingCursor, onSubmit: sendCurrent)
                     .frame(minHeight: 40)
                 Button(action: sendCurrent) {
                     Image(systemName: "arrow.up.circle.fill").font(.system(size: 32)).foregroundStyle(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Theme.muted : accent.accent)

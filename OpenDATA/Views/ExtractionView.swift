@@ -190,50 +190,25 @@ struct ExtractionRunningView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-            let now = timeline.date
-            let elapsed = isLiveRunning ? max(0, now.timeIntervalSince(startedAt)) : (finished ? lastFinishedDuration : 0)
-            VStack(spacing: 0) {
-                // pageHeader Studio (minHeight 42, padding H 12 V 4)
-                pageHeader
+            GeometryReader { geo in
+                let now = timeline.date
+                let elapsed = isLiveRunning ? max(0, now.timeIntervalSince(startedAt)) : (finished ? lastFinishedDuration : 0)
+                let isLandscape = geo.size.width > geo.size.height
+                let compact = StudioLayoutPolicy.compactLandscapeExtraction(size: geo.size)
 
-                ScrollView {
-                    VStack(spacing: 10) {
-                        StudioLiveTelemetryPanel(
-                            elapsedSeconds: Int(elapsed),
-                            pressureBar: machine.telemetry.pressureBar,
-                            weightText: weightDisplay,
-                            temperatureText: hasMachine ? String(format: "%.1f", machine.telemetry.brewTempC) : "—",
-                            stageCount: max(1, profile.stages.count),
-                            activeStageIndex: activeStageInfo(elapsed: elapsed).index,
-                            stagePhase: finished ? .completed : (isLiveRunning ? .running : .idle),
-                            stageProgress: activeStageInfo(elapsed: elapsed).progress
-                        )
+                VStack(spacing: 0) {
+                    pageHeader(compact: compact, elapsed: elapsed)
 
-                        chartCard(elapsed: elapsed)
-
-                        if isLiveRunning {
-                            liveStatusLine
-                        }
-
-                        if finished {
-                            reviewCard
-                        }
-
-                        if let startError {
-                            Text(startError)
-                                .font(.caption).foregroundColor(Theme.dangerRed)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(10).background(Theme.warningBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
-                        }
+                    if isLandscape {
+                        landscapeWorkspace(geoSize: geo.size, elapsed: elapsed, compact: compact)
+                    } else {
+                        portraitWorkspace(elapsed: elapsed)
                     }
-                    .padding(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                actionDock
+                    actionDock(compact: compact)
+                }
+                .background(Theme.studioPage(scheme))
             }
-            .background(Theme.studioPage(scheme))
         }
         .onAppear {
             startedAt = Date()
@@ -265,6 +240,106 @@ struct ExtractionRunningView: View {
         }
     }
 
+    private func portraitWorkspace(elapsed: Double) -> some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                StudioLiveTelemetryPanel(
+                    elapsedSeconds: Int(elapsed),
+                    pressureBar: machine.telemetry.pressureBar,
+                    weightText: weightDisplay,
+                    temperatureText: hasMachine ? String(format: "%.1f", machine.telemetry.brewTempC) : "—",
+                    stageCount: max(1, profile.stages.count),
+                    activeStageIndex: activeStageInfo(elapsed: elapsed).index,
+                    stagePhase: finished ? .completed : (isLiveRunning ? .running : .idle),
+                    stageProgress: activeStageInfo(elapsed: elapsed).progress
+                )
+                chartCard(elapsed: elapsed, height: 240)
+                if isLiveRunning { liveStatusLine }
+                if finished { reviewCard }
+                if let startError { errorBanner(startError) }
+            }
+            .padding(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // TaskExtractionWorkspace landscape: primary chart left, supporting panel right
+    private func landscapeWorkspace(geoSize: CGSize, elapsed: Double, compact: Bool) -> some View {
+        let headerH: CGFloat = compact ? 44 : 48
+        let dockH: CGFloat = (compact ? 48 : 54) + 16
+        let bodyH = max(180, geoSize.height - headerH - dockH)
+        let supportW = min(300, max(246, geoSize.width * 0.32))
+        let chartH = max(150, bodyH - 100)
+
+        return HStack(alignment: .top, spacing: 12) {
+            chartCard(elapsed: elapsed, height: chartH)
+                .frame(maxWidth: .infinity)
+
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        if compact {
+                            compactSideTelemetry
+                        } else {
+                            StudioLiveTelemetryPanel(
+                                elapsedSeconds: Int(elapsed),
+                                pressureBar: machine.telemetry.pressureBar,
+                                weightText: weightDisplay,
+                                temperatureText: hasMachine ? String(format: "%.1f", machine.telemetry.brewTempC) : "—",
+                                stageCount: max(1, profile.stages.count),
+                                activeStageIndex: activeStageInfo(elapsed: elapsed).index,
+                                stagePhase: finished ? .completed : (isLiveRunning ? .running : .idle),
+                                stageProgress: activeStageInfo(elapsed: elapsed).progress,
+                                containerWidth: supportW
+                            )
+                        }
+                        if isLiveRunning { liveStatusLine }
+                        if let startError { errorBanner(startError) }
+                        if finished { reviewCard }
+                    }
+                }
+            }
+            .frame(width: supportW, height: bodyH, alignment: .top)
+        }
+        .padding(EdgeInsets(top: 2, leading: 12, bottom: 4, trailing: 12))
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    // ExtractionFragment compactElapsed / compactTemperature / readouts in compactLandscape
+    private var compactSideTelemetry: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                compactMetricCell("压力", String(format: "%.1f bar", machine.telemetry.pressureBar))
+                compactMetricCell("液重", "\(weightDisplay) g")
+            }
+            HStack(spacing: 8) {
+                compactMetricCell("水温", hasMachine ? String(format: "%.1f°C", machine.telemetry.brewTempC) : "—")
+                compactMetricCell("蒸汽", hasMachine ? String(format: "%.1f°C", machine.telemetry.steamTempC) : "—")
+            }
+        }
+        .padding(10)
+        .studioCardStyle(scheme: scheme, radius: 14)
+    }
+
+    private func compactMetricCell(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.system(size: 10)).foregroundColor(Theme.studioMuted(scheme))
+            Text(value).font(.system(size: 15, weight: .semibold).monospacedDigit()).foregroundColor(Theme.studioInk(scheme)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(8)
+        .background(Theme.studioPage(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func errorBanner(_ text: String) -> some View {
+        Text(text)
+            .font(.caption).foregroundColor(Theme.dangerRed)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(10).background(Theme.warningBg)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
     private var lastFinishedDuration: Double {
         completedShot?.durationS ?? max(0, Date().timeIntervalSince(startedAt))
     }
@@ -290,7 +365,7 @@ struct ExtractionRunningView: View {
     }
 
     // MARK: Header
-    private var pageHeader: some View {
+    private func pageHeader(compact: Bool, elapsed: Double) -> some View {
         HStack(spacing: 10) {
             Button { model.isExtractionVisible = false } label: {
                 Image(systemName: "chevron.left")
@@ -321,6 +396,15 @@ struct ExtractionRunningView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
+            if compact {
+                Text("\(Int(elapsed))s")
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .foregroundColor(Theme.studioInk(scheme))
+                Text(hasMachine ? String(format: "%.1f°", machine.telemetry.brewTempC) : "—°")
+                    .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                    .foregroundColor(Theme.studioInk(scheme))
+            }
+
             Button { showToolsSheet = true } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 16, weight: .medium))
@@ -332,8 +416,8 @@ struct ExtractionRunningView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("工具")
         }
-        .padding(EdgeInsets(top: 4, leading: 12, bottom: 6, trailing: 12))
-        .frame(minHeight: 48)
+        .padding(EdgeInsets(top: compact ? 2 : 4, leading: 12, bottom: compact ? 2 : 6, trailing: 12))
+        .frame(minHeight: compact ? 44 : 48)
     }
 
     private var headerGuidance: String {
@@ -343,7 +427,7 @@ struct ExtractionRunningView: View {
     }
 
     // MARK: Chart card
-    private func chartCard(elapsed: Double) -> some View {
+    private func chartCard(elapsed: Double, height: CGFloat = 240) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 legendDot("压力", Theme.pressureBlue)
@@ -362,7 +446,7 @@ struct ExtractionRunningView: View {
                     showTargets: true,
                     showWeight: true,
                     compact: false,
-                    height: 240,
+                    height: height,
                     overlayProfile: profile,
                     showFlow: true
                 )
@@ -440,7 +524,8 @@ struct ExtractionRunningView: View {
     }
 
     // MARK: actionDock (Studio bottom bar: beanQuickAction + primary start/stop 54dp)
-    private var actionDock: some View {
+    private func actionDock(compact: Bool) -> some View {
+        let btnH: CGFloat = compact ? 48 : 54
         HStack(spacing: 8) {
             // ExtractionBeanQuickActionView compact square bean button (locked during shot)
             Button { showBeanSheet = true } label: {
@@ -450,7 +535,7 @@ struct ExtractionRunningView: View {
                         .font(.system(size: 11, weight: .medium)).lineLimit(1)
                 }
                 .foregroundColor(Theme.studioInk(scheme))
-                .frame(width: 72, height: 54)
+                .frame(width: compact ? 62 : 72, height: btnH)
                 .background(Theme.studioCard(scheme))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.studioBorder(scheme), lineWidth: 1))
@@ -473,7 +558,7 @@ struct ExtractionRunningView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
-                        .frame(minHeight: 54)
+                        .frame(minHeight: btnH)
                         .background(Theme.stopRed)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
@@ -489,7 +574,7 @@ struct ExtractionRunningView: View {
                             .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: 54)
+                    .frame(minHeight: btnH)
                     .background(Theme.studioPrimary(scheme))
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
@@ -504,7 +589,7 @@ struct ExtractionRunningView: View {
                         .font(.system(size: 18, weight: .medium))
                         .foregroundColor(Theme.studioMuted(scheme))
                         .frame(maxWidth: .infinity)
-                        .frame(minHeight: 54)
+                        .frame(minHeight: btnH)
                         .background(Theme.actionIdleBg(scheme))
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }

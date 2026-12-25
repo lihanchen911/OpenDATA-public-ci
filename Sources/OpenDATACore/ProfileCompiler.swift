@@ -51,8 +51,8 @@ public enum ProfileCompiler {
         if profile.stages.isEmpty || profile.stages.count > 12 {
             issues.append("阶段数需为 1–12 段")
         }
-        if !(85...98).contains(profile.brewTempC) {
-            issues.append("设定水温需在 85–98°C 之间（当前 \(profile.brewTempC)°C）")
+        if !(85...100).contains(profile.brewTempC) {
+            issues.append("设定水温需在 85–100°C 之间（当前 \(profile.brewTempC)°C）")
         }
         if !profile.finishValue.isFinite || profile.finishValue <= 0 {
             issues.append("目标液重/水量必须大于 0")

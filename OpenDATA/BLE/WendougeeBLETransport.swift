@@ -30,6 +30,9 @@ final class WendougeeBLETransport: NSObject, CBCentralManagerDelegate, CBPeriphe
     private var controlChar: CBCharacteristic?
     private var pendingModbusWrites: [Data] = []
     private var pendingControlWrites: [Data] = []
+    private var modbusWriteInFlight = false
+    private var controlWriteInFlight = false
+    private var readyNotified = false
 
     private let serviceCBUUID = CBUUID(string: WDG.serviceUUID)
     private let modbusUUID = CBUUID(string: WDG.modbusCharUUID)
@@ -90,38 +93,45 @@ final class WendougeeBLETransport: NSObject, CBCentralManagerDelegate, CBPeriphe
         cleanupCharacteristics()
     }
 
-    func writeModbus(_ data: Data) {
-        guard connectedPeripheral != nil, modbusChar != nil else { return }
-        pendingModbusWrites.append(data)
-        drainQueue(isModbus: true)
-    }
+    func writeModbus(_ data: Data) { enqueueWrites(data, isModbus: true) }
+    func writeControl(_ data: Data) { enqueueWrites(data, isModbus: false) }
 
-    func writeControl(_ data: Data) {
-        guard connectedPeripheral != nil, controlChar != nil else { return }
-        pendingControlWrites.append(data)
-        drainQueue(isModbus: false)
+    private func enqueueWrites(_ data: Data, isModbus: Bool) {
+        guard let peripheral = connectedPeripheral, let char = isModbus ? modbusChar : controlChar else { return }
+        let type: CBCharacteristicWriteType = char.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
+        let maxLen = max(20, peripheral.maximumWriteValueLength(for: type))
+        var offset = 0
+        var chunks: [Data] = []
+        while offset < data.count {
+            let end = min(offset + maxLen, data.count)
+            chunks.append(data.subdata(in: offset..<end))
+            offset = end
+        }
+        guard !chunks.isEmpty else { return }
+        if isModbus { pendingModbusWrites.append(contentsOf: chunks) } else { pendingControlWrites.append(contentsOf: chunks) }
+        drainQueue(isModbus: isModbus)
     }
 
     private func drainQueue(isModbus: Bool) {
         while true {
             guard let peripheral = connectedPeripheral else { return }
             guard let char = isModbus ? modbusChar : controlChar else { return }
-            let snapshot = isModbus ? pendingModbusWrites : pendingControlWrites
-            guard let next = snapshot.first else { return }
             let type: CBCharacteristicWriteType = char.properties.contains(.writeWithoutResponse) ? .withoutResponse : .withResponse
-            if type == .withoutResponse && !peripheral.canSendWriteWithoutResponse { break }
-            let maxLen = max(20, peripheral.maximumWriteValueLength(for: type))
-            if next.count <= maxLen {
+            if isModbus {
+                if modbusWriteInFlight { return }
+                guard let next = pendingModbusWrites.first else { return }
+                if type == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
+                pendingModbusWrites.removeFirst()
                 peripheral.writeValue(next, for: char, type: type)
+                if type == .withResponse { modbusWriteInFlight = true; return }
             } else {
-                var offset = 0
-                while offset < next.count {
-                    let end = min(offset + maxLen, next.count)
-                    peripheral.writeValue(next.subdata(in: offset..<end), for: char, type: type)
-                    offset = end
-                }
+                if controlWriteInFlight { return }
+                guard let next = pendingControlWrites.first else { return }
+                if type == .withoutResponse && !peripheral.canSendWriteWithoutResponse { return }
+                pendingControlWrites.removeFirst()
+                peripheral.writeValue(next, for: char, type: type)
+                if type == .withResponse { controlWriteInFlight = true; return }
             }
-            if isModbus { pendingModbusWrites.removeFirst() } else { pendingControlWrites.removeFirst() }
         }
     }
 
@@ -130,6 +140,9 @@ final class WendougeeBLETransport: NSObject, CBCentralManagerDelegate, CBPeriphe
         controlChar = nil
         pendingModbusWrites.removeAll()
         pendingControlWrites.removeAll()
+        modbusWriteInFlight = false
+        controlWriteInFlight = false
+        readyNotified = false
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -194,9 +207,21 @@ final class WendougeeBLETransport: NSObject, CBCentralManagerDelegate, CBPeriphe
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         if let error { onError?("通知订阅失败：\(error.localizedDescription)"); return }
-        if characteristic.uuid == modbusCharUUID && characteristic.isNotifying && modbusChar != nil && controlChar != nil {
+        if let mc = modbusChar, let cc = controlChar, mc.isNotifying, cc.isNotifying, !readyNotified {
+            readyNotified = true
             onReady?(peripheral.identifier)
         }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        let isModbus = characteristic.uuid == modbusUUID
+        if isModbus { modbusWriteInFlight = false } else { controlWriteInFlight = false }
+        if let error {
+            if isModbus { pendingModbusWrites.removeAll() } else { pendingControlWrites.removeAll() }
+            onError?("蓝牙写入失败：\(error.localizedDescription)")
+            return
+        }
+        drainQueue(isModbus: isModbus)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
@@ -211,5 +236,4 @@ final class WendougeeBLETransport: NSObject, CBCentralManagerDelegate, CBPeriphe
         drainQueue(isModbus: false)
     }
 
-    private let modbusCharUUID = CBUUID(string: WDG.modbusCharUUID)
 }

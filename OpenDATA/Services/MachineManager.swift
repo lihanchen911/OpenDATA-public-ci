@@ -405,12 +405,21 @@ final class MachineManager: ObservableObject {
 
     @discardableResult
     private func pulseCoil(_ coil: Int) async throws -> Bool {
-        // 线圈点动是切换动作，ON 绝不自动重试；OFF 是释放电平，可安全确认送达。
+        // 参考 GeeFlow ModbusSession.pulseCoil（DATA-S 实测）：ON 绝不重试，但即使按下超时/抛错也必须尝试 OFF 释放。
         let onReq = try ModbusCodec.writeCoil(address: coil, on: true)
-        _ = try await runModbus(onReq, expectedFC: 0x05, timeout: 0.7, allowRetry: false, label: "点动线圈 \(coil) ON")
-        try? await Task.sleep(nanoseconds: 100_000_000)
         let offReq = try ModbusCodec.writeCoil(address: coil, on: false)
-        _ = try await runModbus(offReq, expectedFC: 0x05, timeout: 0.7, allowRetry: true, label: "点动线圈 \(coil) OFF")
+        func release() async throws {
+            try await runModbus(offReq, expectedFC: 0x05, timeout: 4.0, allowRetry: true, label: "释放线圈 \(coil) OFF")
+        }
+        do {
+            _ = try await runModbus(onReq, expectedFC: 0x05, timeout: 1.0, allowRetry: false, label: "点动线圈 \(coil) ON")
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        } catch {
+            let pressError = error
+            _ = try? await Task { @MainActor in try? await release() }.value
+            throw pressError
+        }
+        try await release()
         return true
     }
 
@@ -718,7 +727,10 @@ final class MachineManager: ObservableObject {
 
     func startProfileBrew(_ profile: BrewProfile) async throws {
         _ = try await uploadProfile(profile, isBinding: false)
-        _ = try await triggerUploadedProfileStart()
+        let confirmed = try await triggerUploadedProfileStart()
+        if !confirmed {
+            throw ModbusProtocolError.deviceNotReady("启动脉冲已发送但 3.3 秒内未读到萃取状态；为防止误触开关未重复点动，请确认机身状态（若正在出水请立即按停止）")
+        }
     }
 
     func bindProfileToShortcut(_ profile: BrewProfile) async throws {

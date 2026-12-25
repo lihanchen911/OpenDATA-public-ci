@@ -342,6 +342,7 @@ struct StudioStageStepperView: View {
     var progress: Double = 0
     var scheme: ColorScheme = .light
     var maxWidthFraction: CGFloat = 0.56
+    var containerWidth: CGFloat? = nil
 
     private var stageCount: Int { min(max(total, 1), 20) }
 
@@ -440,7 +441,8 @@ struct StudioStageStepperView: View {
         let totalCols = CGFloat(stageCount * cols) + CGFloat(max(0, stageCount - 1)) * gapUnits
         let naturalW = totalCols * pitch + pitch * 0.4
         let naturalH = 7 * pitch + pitch * 0.35
-        let cappedW = min(naturalW, UIScreen.main.bounds.width * maxWidthFraction)
+        let refW = containerWidth ?? UIScreen.main.bounds.width
+        let cappedW = min(naturalW, refW * maxWidthFraction)
         let dark = scheme == .dark
         let dotColor = dark ? Color.white : Color.black
 
@@ -468,6 +470,7 @@ struct StudioLiveTelemetryPanel: View {
     var activeStageIndex: Int
     var stagePhase: StudioStagePhase
     var stageProgress: Double
+    var containerWidth: CGFloat? = nil
 
     @Environment(\.colorScheme) private var scheme
 
@@ -510,7 +513,8 @@ struct StudioLiveTelemetryPanel: View {
                 StudioStageStepperView(
                     total: stageCount, activeIndex: activeStageIndex,
                     phase: stagePhase, progress: stageProgress, scheme: scheme,
-                    maxWidthFraction: 0.56
+                    maxWidthFraction: containerWidth != nil ? 1.0 : 0.56,
+                    containerWidth: containerWidth.map { max(80, $0 - 24) }
                 )
             }
         }
@@ -849,5 +853,20 @@ struct StudioCapsuleSegments<Option: Hashable>: View {
                 .frame(height: 34)
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+// MARK: - TaskLayoutPolicy.kt STUDIO navigation/two-pane policy
+enum StudioLayoutPolicy {
+    static func useRail(size: CGSize) -> Bool {
+        size.width > size.height && size.width >= 600
+    }
+    static func railWidth(size: CGSize) -> CGFloat { 108 }
+    static func isPhoneLandscapeHeight(size: CGSize) -> Bool {
+        size.width > size.height && size.height <= 520
+    }
+    static func compactLandscapeExtraction(size: CGSize) -> Bool {
+        size.width > size.height && size.height <= 500
     }
 }

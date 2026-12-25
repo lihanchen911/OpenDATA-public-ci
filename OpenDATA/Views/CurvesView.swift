@@ -100,6 +100,7 @@ struct CurvesView: View {
     @State private var showManageDialog = false
     @State private var showSortDialog = false
     @State private var showImportPicker = false
+    @State private var listWidth: CGFloat = 0
 
     private var filteredProfiles: [BrewProfile] {
         var list = model.allProfiles.filter { filter.matches($0) }
@@ -137,23 +138,47 @@ struct CurvesView: View {
                 .padding(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
 
                 ScrollView {
-                    LazyVStack(spacing: 4) {
-                        if filteredProfiles.isEmpty {
-                            Text("没有符合条件的曲线")
-                                .font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
-                                .padding(.vertical, 40).frame(maxWidth: .infinity)
-                        } else {
-                            ForEach(filteredProfiles) { p in
-                                NavigationLink(value: p.id) {
-                                    curveRow(p)
+                    if listWidth >= 620 {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: listWidth >= 980 ? 3 : 2),
+                            spacing: 8
+                        ) {
+                            if filteredProfiles.isEmpty {
+                                Text("没有符合条件的曲线")
+                                    .font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
+                                    .padding(.vertical, 40)
+                            } else {
+                                ForEach(filteredProfiles) { p in
+                                    NavigationLink(value: p.id) { curveRow(p) }
+                                        .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
+                        .padding(EdgeInsets(top: 4, leading: 16, bottom: 24, trailing: 16))
+                    } else {
+                        LazyVStack(spacing: 4) {
+                            if filteredProfiles.isEmpty {
+                                Text("没有符合条件的曲线")
+                                    .font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
+                                    .padding(.vertical, 40).frame(maxWidth: .infinity)
+                            } else {
+                                ForEach(filteredProfiles) { p in
+                                    NavigationLink(value: p.id) { curveRow(p) }
+                                        .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .padding(EdgeInsets(top: 4, leading: 16, bottom: 24, trailing: 16))
                     }
-                    .padding(EdgeInsets(top: 4, leading: 16, bottom: 24, trailing: 16))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(
+                    GeometryReader { g in
+                        Color.clear
+                            .onAppear { listWidth = g.size.width }
+                            .onChange(of: g.size.width) { w in listWidth = w }
+                    }
+                )
             }
             .background(Theme.studioPage(scheme))
             .navigationBarHidden(true)

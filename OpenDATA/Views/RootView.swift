@@ -48,29 +48,28 @@ struct RootView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // shellStatus: index 0 of pageContent in TaskPageFrame BOTTOM mode
-            shellStatusBar
-
-            Group {
-                if model.isExtractionVisible {
-                    ExtractionRunningView()
-                        .id(model.extractionSessionID)
-                } else {
-                    switch destination {
-                    case .home: HomeView(onSelectTab: { destination = $0 })
-                    case .curves: CurvesView()
-                    case .history: HistoryView()
-                    case .beans: BeansView()
-                    case .scale: ScaleView()
-                    case .settings: SettingsView()
-                    }
+        GeometryReader { geo in
+            let useRail = StudioLayoutPolicy.useRail(size: geo.size)
+            if useRail {
+                // TaskPageFrame RAIL branch: HStack [left rail (nav top + shellStatus bottom), pageContent]
+                HStack(spacing: 0) {
+                    railBar(size: geo.size)
+                    pageContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.studioPage(scheme))
                 }
+                .background(Theme.shellBg(scheme))
+            } else {
+                // TaskPageFrame BOTTOM branch: shellStatusBar + pageContent + bottomBar
+                VStack(spacing: 0) {
+                    shellStatusBar
+                    pageContent
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.studioPage(scheme))
+                    bottomBar
+                }
+                .background(Theme.shellBg(scheme))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.studioPage(scheme))
-
-            bottomBar
         }
         .background(Theme.shellBg(scheme))
         .overlay(alignment: .top) {
@@ -103,6 +102,153 @@ struct RootView: View {
         }
         .onChange(of: model.settings.showBeansInNav) { v in if !v && destination == .beans { destination = .home } }
         .onChange(of: model.settings.showScaleInNav) { v in if !v && destination == .scale { destination = .home } }
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        if model.isExtractionVisible {
+            ExtractionRunningView()
+                .id(model.extractionSessionID)
+        } else {
+            switch destination {
+            case .home: HomeView(onSelectTab: { destination = $0 })
+            case .curves: CurvesView()
+            case .history: HistoryView()
+            case .beans: BeansView()
+            case .scale: ScaleView()
+            case .settings: SettingsView()
+            }
+        }
+    }
+
+    // MARK: TaskNavigationMode.RAIL (TaskPageFrame.kt + TaskNavigationView STUDIO rail)
+    private func railBar(size: CGSize) -> some View {
+        let compact = StudioLayoutPolicy.isPhoneLandscapeHeight(size: size)
+        let w = StudioLayoutPolicy.railWidth(size: size)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: compact ? 2 : 6) {
+                    ForEach(visibleDests, id: \.self) { item in
+                        let activeDest: OHDest = model.isExtractionVisible ? .home : destination
+                        let isActive = activeDest == item
+                        let tint = isActive ? Theme.studioOnPrimary(scheme) : Theme.studioMuted(scheme)
+                        Button {
+                            if model.isExtractionVisible {
+                                model.showToast("萃取进行中，暂不可切换页面")
+                                return
+                            }
+                            destination = item
+                        } label: {
+                            VStack(spacing: 2) {
+                                StudioNavIcon(dest: item, color: tint).frame(width: 20, height: 20)
+                                Text(item.label)
+                                    .font(.system(size: compact ? 10 : 11, weight: isActive ? .bold : .medium))
+                                    .foregroundColor(tint)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: compact ? 42 : 48)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(isActive ? Theme.shellInk(scheme) : Color.clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+            }
+            .frame(maxHeight: .infinity)
+
+            // shellStatus in RAIL: compact vertical machine & scale cards at bottom of rail
+            VStack(spacing: 6) {
+                railMachineCard
+                railScaleCard
+            }
+            .padding(EdgeInsets(top: 4, leading: 8, bottom: 6, trailing: 8))
+        }
+        .frame(width: w)
+        .frame(maxHeight: .infinity)
+        .background(Theme.shellBg(scheme))
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(Theme.studioBorder(scheme)).frame(width: 1)
+        }
+    }
+
+    private var railMachineCard: some View {
+        let brewOn = machine.config.brewBoilerEnabled
+        let dotColor: Color = machine.isConnected && machine.isReady ? Theme.readyGreen : (machine.isConnected ? Color.orange : Theme.studioMuted(scheme))
+        let statusText: String = !machine.isConnected ? "未连接" : (machine.isReady ? (brewOn ? "待机" : "休眠") : "连接中")
+        return VStack(spacing: 4) {
+            Button { destination = .settings } label: {
+                HStack(spacing: 4) {
+                    Circle().fill(dotColor).frame(width: 6, height: 6)
+                    Text("咖啡机").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+            Text(statusText).font(.system(size: 10)).foregroundColor(Theme.studioMuted(scheme)).lineLimit(1)
+            if machine.isConnected {
+                Button {
+                    model.runAsyncAction("切换锅炉加热") {
+                        try await machine.setBoiler(brewEnabled: !brewOn, steamEnabled: brewOn ? false : nil)
+                    }
+                } label: {
+                    Text(brewOn ? "休眠" : "唤醒")
+                        .font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme))
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(Theme.actionIdleBg(scheme)).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Button { showMachineConnect = true } label: {
+                    Text("连接")
+                        .font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme))
+                        .frame(maxWidth: .infinity).frame(height: 28)
+                        .background(Theme.actionIdleBg(scheme)).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(7)
+        .background(Theme.studioCard(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var railScaleCard: some View {
+        let scaleBridgeOn = (machine.integrationFlags & 0x04) != 0
+        let scaleOn = scale.isConnected || scaleBridgeOn || scale.isDemoScale
+        let statusText: String = scale.isDemoScale ? "演示秤" : (scale.isConnected ? "已连接" : (scaleBridgeOn ? "桥接" : "未连接"))
+        return VStack(spacing: 4) {
+            Button { destination = .scale } label: {
+                HStack(spacing: 4) {
+                    Circle().fill(scaleOn ? Theme.readyGreen : Theme.studioMuted(scheme)).frame(width: 6, height: 6)
+                    Text("电子秤").font(.system(size: 11, weight: .medium)).foregroundColor(Theme.shellInk(scheme)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+            HStack {
+                Text(statusText).font(.system(size: 10)).foregroundColor(Theme.studioMuted(scheme)).lineLimit(1)
+                Spacer(minLength: 0)
+                Button(scaleOn ? "断开" : "连接") {
+                    if scaleOn {
+                        if scale.isConnected || scale.isDemoScale { scale.disconnect() }
+                        if scaleBridgeOn && machine.isConnected {
+                            model.runAsyncAction("断开桥接秤") { try await machine.disconnectMachineScale() }
+                        }
+                    } else {
+                        destination = .scale
+                        scale.startScan()
+                    }
+                }
+                .font(.system(size: 10, weight: .medium)).foregroundColor(Theme.shellInk(scheme))
+            }
+        }
+        .padding(7)
+        .background(Theme.studioCard(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: TaskShellStatusView (BOTTOM mode: two horizontal card groups)
@@ -319,10 +465,10 @@ struct OnboardingView: View {
                     RadialGradient(colors: [Color.white, Color(hex: 0xF2F2EF)], center: .center, startRadius: 8, endRadius: 160)
                     VStack(spacing: 0) {
                         HStack {
-                            Text("OpenHOYI  [Studio]").font(.system(size: 11, weight: .bold)).foregroundColor(Theme.studioMuted(scheme))
+                            Text("DATA").font(.system(size: 11, weight: .bold)).foregroundColor(Theme.studioMuted(scheme))
                             Spacer()
                         }
-                        Image("hoyi_machine").resizable().scaledToFit().frame(maxHeight: 110)
+                        Image("data_machine").resizable().scaledToFit().frame(maxHeight: 110)
                     }
                     .padding(12)
                 }
@@ -331,10 +477,10 @@ struct OnboardingView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
                 Text("OpenDATA").font(.system(size: 32, weight: .bold)).foregroundColor(Theme.studioInk(scheme))
-                Text("OpenHOYI STUDIO 界面 · 适配温豆季 DATA-S").font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
+                Text("温豆季 DATA-S · Studio 极简界面").font(.subheadline).foregroundColor(Theme.studioMuted(scheme))
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Label("HOYI.AI（DeepSeek）与 Open MCP 只能读取状态、生成提案，绝不直接启动机器。", systemImage: "sparkles")
+                    Label("DATA.AI（DeepSeek）与 Open MCP 只能读取状态、生成提案，绝不直接启动机器。", systemImage: "sparkles")
                     Label("所有提案只在你打开原生编辑器并手动点「保存」后入库；下发咖啡机需你确认并校验回执。", systemImage: "hand.raised")
                     Label("萃取页底部导航锁定，红色「立即停止」键无需二次确认；离开萃取页后首页底部仍保留停止键。", systemImage: "exclamationmark.triangle")
                     Label("第三方协议依据公开开源社区整理，尚未在你的 DATA-S 真机全面验证，首次建议先跑演示模式或空载小水量测试。", systemImage: "checkmark.shield")
